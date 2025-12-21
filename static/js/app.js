@@ -39,9 +39,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initialize notifications
     initializeNotifications();
     
-    // Initialize drag and drop events
-    initializeDragAndDrop();
-    
     // Initialize auto-refresh
     initializeAutoRefresh();
 });
@@ -89,32 +86,6 @@ function initializeKeyboardShortcuts() {
         if (e.key === 'Escape') {
             closeAllModals();
         }
-    });
-}
-
-function initializeDragAndDrop() {
-    const kanbanTasks = document.querySelectorAll('.kanban-tasks');
-    kanbanTasks.forEach(column => {
-        column.addEventListener('dragover', function(e) {
-            e.preventDefault();
-            this.classList.add('drag-over');
-        });
-        
-        column.addEventListener('dragleave', function() {
-            this.classList.remove('drag-over');
-        });
-        
-        column.addEventListener('drop', function(e) {
-            e.preventDefault();
-            this.classList.remove('drag-over');
-            
-            const taskId = e.dataTransfer.getData('text/plain');
-            const newStatus = this.dataset.status;
-            
-            if (taskId && newStatus) {
-                updateTaskStatus(taskId, newStatus);
-            }
-        });
     });
 }
 
@@ -191,34 +162,42 @@ document.head.appendChild(style);
 function formatDate(dateString) {
     if (!dateString) return 'No date';
     
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffTime = date - now;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Tomorrow';
-    if (diffDays === -1) return 'Yesterday';
-    if (diffDays < 0) return `${Math.abs(diffDays)} days ago`;
-    if (diffDays <= 7) return `In ${diffDays} days`;
-    
-    return date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-    });
+    try {
+        const date = new Date(dateString);
+        const now = new Date();
+        const diffTime = date - now;
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+        
+        if (diffDays === 0) return 'Today';
+        if (diffDays === 1) return 'Tomorrow';
+        if (diffDays === -1) return 'Yesterday';
+        if (diffDays < 0) return `${Math.abs(diffDays)} days ago`;
+        if (diffDays <= 7) return `In ${diffDays} days`;
+        
+        return date.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+        });
+    } catch (e) {
+        return 'Invalid date';
+    }
 }
 
 function formatDateTime(dateString) {
     if (!dateString) return 'No date';
     
-    const date = new Date(dateString);
-    return date.toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-    });
+    try {
+        const date = new Date(dateString);
+        return date.toLocaleString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    } catch (e) {
+        return 'Invalid date';
+    }
 }
 
 function debounce(func, wait) {
@@ -265,7 +244,7 @@ function showToast(message, type = 'info', duration = 3000) {
         setTimeout(() => toast.remove(), 300);
     }, duration);
     
-    // Add close button styles
+    // Add close button styles if not present
     if (!document.querySelector('#toast-styles')) {
         const toastStyle = document.createElement('style');
         toastStyle.id = 'toast-styles';
@@ -319,6 +298,35 @@ function isOverdue(date) {
     return dueDate.setHours(0,0,0,0) < today.setHours(0,0,0,0);
 }
 
+// AJAX helper functions
+async function fetchWithAuth(url, options = {}) {
+    const defaultOptions = {
+        headers: {
+            'Content-Type': 'application/json',
+            ...options.headers
+        }
+    };
+    
+    const response = await fetch(url, { ...defaultOptions, ...options });
+    
+    if (response.status === 401) {
+        // Session expired, redirect to login
+        window.location.href = '/login';
+        throw new Error('Session expired');
+    }
+    
+    return response;
+}
+
+// Loading state management
+function showLoading() {
+    document.body.classList.add('loading');
+}
+
+function hideLoading() {
+    document.body.classList.remove('loading');
+}
+
 // Export utility functions for use in other scripts
 window.appUtils = {
     formatDate,
@@ -328,5 +336,128 @@ window.appUtils = {
     showToast,
     getDaysBetween,
     isToday,
-    isOverdue
+    isOverdue,
+    fetchWithAuth,
+    showLoading,
+    hideLoading
 };
+
+// AI Chat Functions
+async function sendAI() {
+    const input = document.getElementById('chat-input');
+    const message = input.value.trim();
+    
+    if (!message) {
+        showToast('Please enter a message', 'warning');
+        return;
+    }
+    
+    const button = document.getElementById('send-button');
+    const originalText = button.innerHTML;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    button.disabled = true;
+    
+    try {
+        const response = await fetch('/api/ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: message })
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+            // Add user message to chat
+            addChatMessage(message, 'user');
+            
+            // Add AI response to chat
+            setTimeout(() => {
+                addChatMessage(data.response, 'ai');
+            }, 500);
+            
+            input.value = '';
+        } else {
+            showToast(data.error || 'Failed to get AI response', 'error');
+        }
+    } catch (error) {
+        console.error('AI chat error:', error);
+        showToast('Error communicating with AI', 'error');
+    } finally {
+        button.innerHTML = originalText;
+        button.disabled = false;
+        input.focus();
+    }
+}
+
+function addChatMessage(message, sender) {
+    const chatMessages = document.getElementById('chat-messages');
+    if (!chatMessages) return;
+    
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `chat-message ${sender}`;
+    messageDiv.innerHTML = `
+        <div class="message-avatar">
+            <i class="fas fa-${sender === 'user' ? 'user' : 'robot'}"></i>
+        </div>
+        <div class="message-content">
+            <div class="message-sender">${sender === 'user' ? 'You' : 'AI Assistant'}</div>
+            <div class="message-text">${message}</div>
+            <div class="message-time">${new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+        </div>
+    `;
+    
+    chatMessages.appendChild(messageDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// Task drag and drop
+function allowDrop(event) {
+    event.preventDefault();
+}
+
+function drag(event) {
+    event.dataTransfer.setData("text", event.target.dataset.taskId);
+}
+
+async function drop(event) {
+    event.preventDefault();
+    const taskId = event.dataTransfer.getData("text");
+    const newStatus = event.target.closest('[data-status]')?.dataset.status;
+    
+    if (taskId && newStatus) {
+        try {
+            const response = await fetch(`/api/tasks/${taskId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: newStatus })
+            });
+            
+            const data = await response.json();
+            if (data.success) {
+                showToast('Task status updated', 'success');
+                refreshData();
+            } else {
+                showToast(data.error || 'Failed to update task', 'error');
+            }
+        } catch (error) {
+            console.error('Error updating task status:', error);
+            showToast('Error updating task', 'error');
+        }
+    }
+}
+
+// Initialize drag and drop
+document.addEventListener('DOMContentLoaded', function() {
+    const kanbanTasks = document.querySelectorAll('.kanban-tasks');
+    kanbanTasks.forEach(column => {
+        column.addEventListener('dragover', allowDrop);
+        column.addEventListener('drop', drop);
+    });
+    
+    // Make task cards draggable
+    document.addEventListener('dragstart', function(e) {
+        if (e.target.classList.contains('task-card')) {
+            e.dataTransfer.setData("text", e.target.dataset.taskId);
+        }
+    });
+});

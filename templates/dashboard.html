@@ -16,6 +16,16 @@
             <button class="btn btn-secondary" onclick="refreshData()">
                 <i class="fas fa-sync-alt"></i> Refresh
             </button>
+            
+            {% if user.role == 'tenant_admin' %}
+            <button class="btn btn-success" onclick="openManageUsersModal()">
+                <i class="fas fa-users-cog"></i> Manage Users
+            </button>
+            <button class="btn btn-info" onclick="openCreateProjectModal()">
+                <i class="fas fa-plus-circle"></i> New Project
+            </button>
+            {% endif %}
+            
             <div class="user-menu">
                 <span class="user-avatar-sm">{{ user.full_name[0]|upper }}</span>
                 <span class="user-name">{{ user.full_name }}</span>
@@ -26,19 +36,30 @@
         </div>
     </div>
     
-    <!-- Stats Overview -->
-    <div class="stats-grid">
-        <div class="stat-card stat-total">
+    <!-- Compact Stats Overview -->
+    <div class="stats-grid compact">
+        {% if user.role == 'tenant_admin' %}
+        <div class="stat-card stat-total compact">
+            <div class="stat-icon">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-content">
+                <h3 id="stat-users">0</h3>
+                <p>Users</p>
+            </div>
+        </div>
+        {% endif %}
+        
+        <div class="stat-card stat-total compact">
             <div class="stat-icon">
                 <i class="fas fa-tasks"></i>
             </div>
             <div class="stat-content">
                 <h3 id="stat-total">0</h3>
-                <p>Total Tasks</p>
+                <p>Tasks</p>
             </div>
-            <div class="stat-trend" id="total-trend"></div>
         </div>
-        <div class="stat-card stat-completed">
+        <div class="stat-card stat-completed compact">
             <div class="stat-icon">
                 <i class="fas fa-check-circle"></i>
             </div>
@@ -46,9 +67,8 @@
                 <h3 id="stat-completed">0</h3>
                 <p>Completed</p>
             </div>
-            <div class="stat-trend" id="completed-trend"></div>
         </div>
-        <div class="stat-card stat-pending">
+        <div class="stat-card stat-pending compact">
             <div class="stat-icon">
                 <i class="fas fa-clock"></i>
             </div>
@@ -56,9 +76,8 @@
                 <h3 id="stat-pending">0</h3>
                 <p>Pending</p>
             </div>
-            <div class="stat-trend" id="pending-trend"></div>
         </div>
-        <div class="stat-card stat-overdue">
+        <div class="stat-card stat-overdue compact">
             <div class="stat-icon">
                 <i class="fas fa-exclamation-triangle"></i>
             </div>
@@ -66,22 +85,34 @@
                 <h3 id="stat-overdue">0</h3>
                 <p>Overdue</p>
             </div>
-            <div class="stat-trend" id="overdue-trend"></div>
         </div>
+        
+        {% if user.role in ['tenant_admin', 'team_lead'] %}
+        <div class="stat-card stat-warning compact">
+            <div class="stat-icon">
+                <i class="fas fa-project-diagram"></i>
+            </div>
+            <div class="stat-content">
+                <h3 id="stat-projects">0</h3>
+                <p>Projects</p>
+            </div>
+        </div>
+        {% endif %}
     </div>
     
     <!-- Main Fixed Layout Grid -->
     <div class="fixed-layout-grid">
-        <!-- Column 1: AI Assistant -->
-        <div class="layout-column ai-assistant-column">
-            <div class="card ai-assistant fixed-card">
+        <!-- Column 1: AI Assistant (Full Height) -->
+        <div class="layout-column ai-assistant-column full-height">
+            <!-- AI Assistant Card - Now takes full height -->
+            <div class="card ai-assistant fixed-card full-height">
                 <div class="card-header">
                     <h3><i class="fas fa-robot"></i> AI Assistant</h3>
                     <span class="ai-status online" id="ai-status">Online</span>
                 </div>
-                <div class="card-body fixed-card-body">
+                <div class="card-body fixed-card-body expanded">
                     <!-- Chat History -->
-                    <div class="chat-history-section">
+                    <div class="chat-history-section expanded">
                         <div class="chat-messages" id="chat-messages">
                             <div class="chat-message ai">
                                 <div class="message-avatar">
@@ -90,9 +121,22 @@
                                 <div class="message-content">
                                     <div class="message-sender">AI Assistant</div>
                                     <div class="message-text">
-                                        Hello {{ user.full_name.split(' ')[0] }}! 👋 I'm your AI assistant. 
-                                        I can help you create tasks, check your workload, and answer questions. 
-                                        Try saying "create a new task" or "how am I doing?"
+                                        Hello {{ user.full_name.split(' ')[0] }}! 👋 I'm your AI assistant.
+                                        {% if user.role == 'tenant_admin' %}
+                                        I can help you manage users, create projects, and assign tasks.
+                                        {% elif user.role == 'team_lead' %}
+                                        I can help you manage your project tasks and team assignments.
+                                        {% else %}
+                                        I can help you create and manage your personal tasks.
+                                        {% endif %}
+                                        <br><br>
+                                        Try asking me:
+                                        <ul class="ai-suggestions">
+                                            <li>"Create a new task about marketing"</li>
+                                            <li>"Show me overdue tasks"</li>
+                                            <li>"Help me assign tasks to team members"</li>
+                                            <li>"Generate a report for this week"</li>
+                                        </ul>
                                     </div>
                                     <div class="message-time">Just now</div>
                                 </div>
@@ -109,25 +153,17 @@
                     <!-- Chat Input -->
                     <div class="chat-input-container">
                         <input type="text" id="chat-input" 
-                               placeholder="Ask AI or say 'create task'..."
+                               placeholder="Ask AI for help with tasks, projects, or reports..."
                                onkeypress="if(event.key === 'Enter') sendAI()">
                         <button class="btn btn-primary" onclick="sendAI()" id="send-button">
                             <i class="fas fa-paper-plane"></i> Send
                         </button>
                     </div>
-                    
-                    <!-- Quick Commands -->
-                    <div class="quick-commands-section">
-                        <h4>Quick Commands</h4>
-                        <div id="quick-commands" class="quick-commands-grid">
-                            <!-- Commands will be loaded here -->
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
         
-        <!-- Column 2: My Projects -->
+        <!-- Column 2: Projects -->
         <div class="layout-column projects-column">
             <div class="card projects-card fixed-card">
                 <div class="card-header">
@@ -160,15 +196,31 @@
                     <div id="projects-list" class="projects-list">
                         <!-- Projects will be loaded here -->
                     </div>
+                    
+                    <!-- Tenant Admin Project Actions -->
+                    {% if user.role == 'tenant_admin' %}
+                    <div class="project-admin-actions">
+                        <button class="btn btn-primary btn-block" onclick="openCreateProjectModal()">
+                            <i class="fas fa-plus"></i> Create New Project
+                        </button>
+                        <button class="btn btn-secondary btn-block" onclick="openProjectManagementModal()">
+                            <i class="fas fa-cog"></i> Manage Projects
+                        </button>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
         
-        <!-- Column 3: Recent Tasks -->
+        <!-- Column 3: Tasks -->
         <div class="layout-column tasks-column">
             <div class="card tasks-card fixed-card">
                 <div class="card-header">
-                    <h3><i class="fas fa-tasks"></i> Tasks</h3>
+                    <h3><i class="fas fa-tasks"></i> 
+                        {% if user.role == 'tenant_admin' %}All Tasks
+                        {% elif user.role == 'team_lead' %}Project Tasks
+                        {% else %}My Tasks{% endif %}
+                    </h3>
                     <div class="task-controls">
                         <div class="view-toggle">
                             <button class="btn btn-sm btn-secondary" onclick="toggleKanban()" id="kanban-toggle">
@@ -192,6 +244,10 @@
                                 <option value="in_progress">In Progress</option>
                                 <option value="completed">Completed</option>
                                 <option value="overdue">Overdue</option>
+                            </select>
+                            <select id="project-filter" onchange="filterTasks()">
+                                <option value="all">All Projects</option>
+                                <!-- Projects will be populated -->
                             </select>
                         </div>
                         <div class="task-summary">
@@ -243,13 +299,21 @@
                             </div>
                         </div>
                     </div>
+                    
+                    <!-- Task Actions -->
+                    <div class="task-actions-footer">
+                        <!-- Bulk delete button removed -->
+                        <button class="btn btn-sm btn-primary" onclick="exportTasks()">
+                            <i class="fas fa-download"></i> Export Tasks
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-<!-- Modals -->
+<!-- Task Modal -->
 <div id="task-modal" class="modal">
     <div class="modal-content">
         <div class="modal-header">
@@ -294,10 +358,22 @@
                             <option value="pending">Pending</option>
                             <option value="in_progress">In Progress</option>
                             <option value="completed">Completed</option>
-                            <option value="blocked">Blocked</option>
                         </select>
                     </div>
                 </div>
+                
+                <!-- Assignee field (only for tenant_admin and team_lead) -->
+                {% if user.role in ['tenant_admin', 'team_lead'] %}
+                <div class="form-group">
+                    <label for="task-assignee">Assignee</label>
+                    <select id="task-assignee">
+                        <!-- Users will be populated -->
+                    </select>
+                </div>
+                {% else %}
+                <input type="hidden" id="task-assignee" value="{{ user.id }}">
+                {% endif %}
+                
                 <div class="form-group">
                     <label for="task-estimated-hours">Estimated Hours</label>
                     <input type="number" id="task-estimated-hours" min="0" step="0.5">
@@ -345,76 +421,218 @@
         </div>
     </div>
 </div>
+
+<!-- Delete Task Modal -->
+<div id="delete-task-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Delete Task</h3>
+            <span class="close" onclick="closeDeleteTaskModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+            <p id="delete-task-message">Are you sure you want to delete this task?</p>
+            <input type="hidden" id="task-to-delete">
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeDeleteTaskModal()">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="confirmDeleteTask()">Delete Task</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Manage Users Modal (Tenant Admin only) -->
+{% if user.role == 'tenant_admin' %}
+<div id="manage-users-modal" class="modal">
+    <div class="modal-content wide">
+        <div class="modal-header">
+            <h3>Manage Users</h3>
+            <span class="close" onclick="closeManageUsersModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div class="modal-tabs">
+                <button class="tab-button active" onclick="switchUserTab('users-list')">Users List</button>
+                <button class="tab-button" onclick="switchUserTab('add-user')">Add User</button>
+                <button class="tab-button" onclick="switchUserTab('promote-users')">Promote Users</button>
+            </div>
+            
+            <div id="users-list-tab" class="tab-content active">
+                <div class="users-list-header">
+                    <h4>All Users in {{ user.tenant_name }}</h4>
+                    <div class="user-search">
+                        <input type="text" id="user-search" placeholder="Search users..." oninput="searchUsers()">
+                    </div>
+                </div>
+                <div id="users-list-container" class="users-list-container">
+                    <!-- Users will be loaded here -->
+                </div>
+            </div>
+            
+            <div id="add-user-tab" class="tab-content">
+                <form id="add-user-form" onsubmit="addNewUser(event)">
+                    <div class="form-group">
+                        <label for="new-user-email">Email Address *</label>
+                        <input type="email" id="new-user-email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="new-user-password">Password *</label>
+                        <input type="password" id="new-user-password" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="new-user-fullname">Full Name *</label>
+                        <input type="text" id="new-user-fullname" required>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="new-user-role">Role</label>
+                            <select id="new-user-role">
+                                <option value="user">User</option>
+                                <option value="team_lead">Team Lead</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="new-user-department">Department</label>
+                            <input type="text" id="new-user-department">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" onclick="switchUserTab('users-list')">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Add User</button>
+                    </div>
+                </form>
+            </div>
+            
+            <div id="promote-users-tab" class="tab-content">
+                <h4>Promote Users to Team Lead</h4>
+                <p class="help-text">Select users to promote to Team Lead role</p>
+                <div id="promote-users-list" class="promote-users-list">
+                    <!-- Users to promote will be loaded here -->
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="switchUserTab('users-list')">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="promoteSelectedUsers()">Promote Selected</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Project Modal -->
+<div id="create-project-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Create New Project</h3>
+            <span class="close" onclick="closeCreateProjectModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+            <form id="create-project-form" onsubmit="createNewProject(event)">
+                <div class="form-group">
+                    <label for="project-name">Project Name *</label>
+                    <input type="text" id="project-name" required>
+                </div>
+                <div class="form-group">
+                    <label for="project-description">Description</label>
+                    <textarea id="project-description" rows="3"></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="project-color">Color</label>
+                        <input type="color" id="project-color" value="#4361ee">
+                    </div>
+                    <div class="form-group">
+                        <label for="project-status">Status</label>
+                        <select id="project-status">
+                            <option value="active">Active</option>
+                            <option value="planning">Planning</option>
+                            <option value="on_hold">On Hold</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="project-start-date">Start Date</label>
+                        <input type="date" id="project-start-date">
+                    </div>
+                    <div class="form-group">
+                        <label for="project-end-date">End Date</label>
+                        <input type="date" id="project-end-date">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="project-team-members">Team Members</label>
+                    <select id="project-team-members" multiple style="height: 100px;">
+                        <!-- Users will be populated -->
+                    </select>
+                    <p class="help-text">Hold Ctrl/Cmd to select multiple users</p>
+                </div>
+                <div class="form-group">
+                    <label for="project-tags">Tags (comma separated)</label>
+                    <input type="text" id="project-tags" placeholder="feature, internal, client">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeCreateProjectModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Create Project</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Project Management Modal -->
+<div id="project-management-modal" class="modal">
+    <div class="modal-content wide">
+        <div class="modal-header">
+            <h3>Manage Projects</h3>
+            <span class="close" onclick="closeProjectManagementModal()">&times;</span>
+        </div>
+        <div class="modal-body">
+            <div id="project-management-content">
+                <!-- Project management interface will be loaded here -->
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 {% endblock %}
 
 {% block scripts %}
+
 <script>
     // Global variables
-    let currentView = 'list'; // 'list' or 'kanban'
+    let currentView = 'list';
     let allTasks = [];
     let allProjects = [];
+    let allUsers = [];
     let currentProjectId = null;
     let selectedProject = null;
-    let chatHistory = [];
-    let aiConversationState = {
-        isInteractive: false,
-        pendingTaskData: {},
-        conversationStep: 0,
-        currentAction: null,
-        awaitingConfirmation: false
-    };
     
     // Initialize dashboard
     document.addEventListener('DOMContentLoaded', function() {
         loadDashboardData();
         setupEventListeners();
-        startAutoRefresh();
         
-        // Load initial data
-        loadChatHistory();
-        loadQuickCommands();
+        // Initialize AI chat input
+        const chatInput = document.getElementById('chat-input');
+        if (chatInput) {
+            chatInput.addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    sendAI();
+                }
+            });
+        }
     });
     
     function setupEventListeners() {
         // Keyboard shortcuts
         document.addEventListener('keydown', function(e) {
-            // Ctrl/Cmd + K for AI chat focus
-            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-                e.preventDefault();
-                document.getElementById('chat-input').focus();
-            }
-            // Esc to close modals
-            if (e.key === 'Escape') {
-                closeAllModals();
-                resetAIInteraction();
-            }
             // Ctrl/Cmd + N for new task
             if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
                 e.preventDefault();
                 openTaskModal();
             }
-            // Ctrl/Cmd + R for refresh
-            if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
-                e.preventDefault();
-                refreshData();
-            }
-        });
-        
-        // Auto-resize textarea
-        const descTextarea = document.getElementById('task-description');
-        if (descTextarea) {
-            descTextarea.addEventListener('input', function() {
-                this.style.height = 'auto';
-                this.style.height = (this.scrollHeight) + 'px';
-            });
-        }
-        
-        // Chat input handling
-        const chatInput = document.getElementById('chat-input');
-        chatInput.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                sendAI();
+            // Esc to close modals
+            if (e.key === 'Escape') {
+                closeAllModals();
             }
         });
         
@@ -424,7 +642,6 @@
             modals.forEach(modal => {
                 if (event.target === modal) {
                     modal.style.display = 'none';
-                    resetAIInteraction();
                 }
             });
         });
@@ -440,27 +657,36 @@
         try {
             showLoading();
             
-            // Load all data in parallel
             const [statsRes, projectsRes] = await Promise.all([
                 fetch('/api/dashboard/stats'),
                 fetch('/api/projects')
             ]);
             
-            const stats = await statsRes.json();
-            const projects = await projectsRes.json();
+            const statsData = await statsRes.json();
+            const projectsData = await projectsRes.json();
             
-            if (stats.success) {
-                updateStats(stats.stats);
+            if (statsData.success) {
+                updateStats(statsData.stats);
+            } else {
+                console.error('Failed to load stats:', statsData.error);
             }
             
-            if (projects.success) {
-                allProjects = projects.projects;
+            if (projectsData.success) {
+                allProjects = projectsData.projects;
                 updateProjectCount();
                 renderProjects(allProjects);
                 populateProjectSelect();
+                populateProjectFilter();
+                populateTaskModalProjects();
+            } else {
+                console.error('Failed to load projects:', projectsData.error);
             }
             
-            // Load tasks based on current project selection
+            // Load users if tenant admin
+            {% if user.role == 'tenant_admin' %}
+            await loadAllUsers();
+            {% endif %}
+            
             await loadTasksForCurrentProject();
             
             hideLoading();
@@ -469,6 +695,20 @@
             console.error('Error loading dashboard data:', error);
             showToast('Failed to load dashboard data', 'error');
             hideLoading();
+        }
+    }
+    
+    async function loadAllUsers() {
+        try {
+            const response = await fetch('/api/users');
+            const data = await response.json();
+            
+            if (data.success) {
+                allUsers = data.users;
+                // User distribution chart removed
+            }
+        } catch (error) {
+            console.error('Error loading users:', error);
         }
     }
     
@@ -498,26 +738,43 @@
     }
     
     function updateStats(stats) {
+        {% if user.role == 'tenant_admin' %}
+        document.getElementById('stat-users').textContent = stats.total_users || 0;
+        {% endif %}
+        
         document.getElementById('stat-total').textContent = stats.total_tasks || 0;
         document.getElementById('stat-completed').textContent = stats.completed_tasks || 0;
         document.getElementById('stat-pending').textContent = stats.pending_tasks || 0;
         document.getElementById('stat-overdue').textContent = stats.overdue_tasks || 0;
+        
+        {% if user.role in ['tenant_admin', 'team_lead'] %}
+        document.getElementById('stat-projects').textContent = stats.total_projects || 0;
+        {% endif %}
     }
     
     function updateProjectCount() {
         const count = allProjects.length;
-        document.getElementById('project-count').textContent = `${count} project${count !== 1 ? 's' : ''}`;
+        const element = document.getElementById('project-count');
+        if (element) {
+            element.textContent = `${count} project${count !== 1 ? 's' : ''}`;
+        }
     }
     
     function updateTaskCount() {
         const count = allTasks.length;
-        document.getElementById('task-count').textContent = `${count} task${count !== 1 ? 's' : ''}`;
+        const element = document.getElementById('task-count');
+        if (element) {
+            element.textContent = `${count} task${count !== 1 ? 's' : ''}`;
+        }
         
-        if (currentProjectId && selectedProject) {
-            document.getElementById('selected-project-indicator').textContent = `in ${selectedProject.name}`;
-            document.getElementById('selected-project-indicator').style.display = 'inline';
-        } else {
-            document.getElementById('selected-project-indicator').style.display = 'none';
+        const indicator = document.getElementById('selected-project-indicator');
+        if (indicator) {
+            if (currentProjectId && selectedProject) {
+                indicator.textContent = `in ${selectedProject.name}`;
+                indicator.style.display = 'inline';
+            } else {
+                indicator.style.display = 'none';
+            }
         }
     }
     
@@ -526,22 +783,29 @@
         const inProgress = allTasks.filter(t => t.status === 'in_progress').length;
         const completed = allTasks.filter(t => t.status === 'completed').length;
         
-        document.getElementById('pending-count').textContent = pending;
-        document.getElementById('in-progress-count').textContent = inProgress;
-        document.getElementById('completed-count').textContent = completed;
+        const pendingEl = document.getElementById('pending-count');
+        const inProgressEl = document.getElementById('in-progress-count');
+        const completedEl = document.getElementById('completed-count');
+        
+        if (pendingEl) pendingEl.textContent = pending;
+        if (inProgressEl) inProgressEl.textContent = inProgress;
+        if (completedEl) completedEl.textContent = completed;
     }
     
     function renderProjects(projects) {
         const container = document.getElementById('projects-list');
+        if (!container) return;
         
         if (!projects || projects.length === 0) {
             container.innerHTML = `
                 <div class="empty-state">
                     <i class="fas fa-project-diagram"></i>
                     <p>No projects assigned</p>
-                    <button class="btn btn-primary" onclick="openTaskModal()">
-                        <i class="fas fa-plus"></i> Create First Task
+                    {% if user.role == 'tenant_admin' %}
+                    <button class="btn btn-primary" onclick="openCreateProjectModal()">
+                        <i class="fas fa-plus"></i> Create First Project
                     </button>
+                    {% endif %}
                 </div>
             `;
             return;
@@ -552,46 +816,30 @@
                  onclick="selectProject('${project.id}')">
                 <div class="project-color" style="background-color: ${project.color || '#4361ee'}"></div>
                 <div class="project-info">
-                    <h4>${project.name}</h4>
-                    <p>${project.description || 'No description'}</p>
+                    <h4>${escapeHtml(project.name)}</h4>
+                    <p>${escapeHtml(project.description || 'No description')}</p>
                     <div class="project-meta">
                         <span><i class="fas fa-tasks"></i> ${project.task_count || 0}</span>
                         <span class="completed"><i class="fas fa-check-circle"></i> ${project.completed_count || 0}</span>
                         ${project.overdue_count ? `<span class="overdue"><i class="fas fa-exclamation-triangle"></i> ${project.overdue_count}</span>` : ''}
+                        <span><i class="fas fa-users"></i> ${project.team_size || 0}</span>
                     </div>
-                </div>
-                <div class="project-actions">
-                    <button class="btn-icon btn-sm" onclick="event.stopPropagation(); showProjectReport('${project.id}')" title="View Report">
-                        <i class="fas fa-chart-bar"></i>
-                    </button>
+                    {% if user.role == 'team_lead' %}
+                    <div class="project-role">
+                        <span class="role-badge">${project.project_role || 'member'}</span>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         `).join('');
     }
     
-    async function loadQuickCommands() {
-        try {
-            const response = await fetch('/api/quick-commands');
-            const data = await response.json();
-            
-            if (data.success) {
-                renderQuickCommands(data.commands);
-            }
-        } catch (error) {
-            console.error('Error loading quick commands:', error);
-        }
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
     }
     
-    function renderQuickCommands(commands) {
-        const container = document.getElementById('quick-commands');
-        container.innerHTML = commands.map(command => `
-            <button class="quick-command" onclick="useQuickCommand('${command.replace(/'/g, "\\'")}')">
-                ${command}
-            </button>
-        `).join('');
-    }
-    
-    // Project Selection
     async function selectProject(projectId) {
         try {
             currentProjectId = projectId;
@@ -601,52 +849,64 @@
             document.querySelectorAll('.project-item').forEach(item => {
                 item.classList.remove('selected');
             });
-            document.querySelector(`.project-item[onclick*="${projectId}"]`).classList.add('selected');
+            
+            const selectedElement = document.querySelector(`.project-item[onclick*="${projectId}"]`);
+            if (selectedElement) {
+                selectedElement.classList.add('selected');
+            }
             
             // Show project stats
-            document.getElementById('project-stats-container').style.display = 'block';
-            document.getElementById('clear-project-btn').style.display = 'block';
+            const statsContainer = document.getElementById('project-stats-container');
+            const clearBtn = document.getElementById('clear-project-btn');
+            
+            if (statsContainer) statsContainer.style.display = 'block';
+            if (clearBtn) clearBtn.style.display = 'block';
             
             if (selectedProject) {
-                document.getElementById('selected-project-name').textContent = selectedProject.name;
+                const projectNameEl = document.getElementById('selected-project-name');
+                const completionTextEl = document.getElementById('completion-text');
+                const completionFillEl = document.getElementById('completion-fill');
                 
-                // Calculate completion percentage
+                if (projectNameEl) projectNameEl.textContent = selectedProject.name;
+                
                 const taskCount = selectedProject.task_count || 0;
                 const completedCount = selectedProject.completed_count || 0;
                 const completionRate = taskCount > 0 ? Math.round((completedCount / taskCount) * 100) : 0;
                 
-                document.getElementById('completion-text').textContent = `${completionRate}%`;
-                document.getElementById('completion-fill').style.width = `${completionRate}%`;
+                if (completionTextEl) completionTextEl.textContent = `${completionRate}%`;
+                if (completionFillEl) completionFillEl.style.width = `${completionRate}%`;
                 
-                // Update project stats
-                document.getElementById('project-stats').innerHTML = `
-                    <div class="project-stat">
-                        <span class="stat-value">${taskCount}</span>
-                        <span class="stat-label">Total Tasks</span>
-                    </div>
-                    <div class="project-stat">
-                        <span class="stat-value">${completedCount}</span>
-                        <span class="stat-label">Completed</span>
-                    </div>
-                    <div class="project-stat">
-                        <span class="stat-value">${selectedProject.overdue_count || 0}</span>
-                        <span class="stat-label">Overdue</span>
-                    </div>
-                    <div class="project-stat">
-                        <span class="stat-value">${selectedProject.team_size || 0}</span>
-                        <span class="stat-label">Team Size</span>
-                    </div>
-                `;
+                const statsEl = document.getElementById('project-stats');
+                if (statsEl) {
+                    statsEl.innerHTML = `
+                        <div class="project-stat">
+                            <span class="stat-value">${taskCount}</span>
+                            <span class="stat-label">Total Tasks</span>
+                        </div>
+                        <div class="project-stat">
+                            <span class="stat-value">${completedCount}</span>
+                            <span class="stat-label">Completed</span>
+                        </div>
+                        <div class="project-stat">
+                            <span class="stat-value">${selectedProject.overdue_count || 0}</span>
+                            <span class="stat-label">Overdue</span>
+                        </div>
+                        <div class="project-stat">
+                            <span class="stat-value">${selectedProject.team_size || 0}</span>
+                            <span class="stat-label">Team Size</span>
+                        </div>
+                    `;
+                }
             }
             
-            // Load tasks for this project
             await loadTasksForCurrentProject();
             
-            // Update task section title
-            document.querySelector('.tasks-card h3').innerHTML = 
-                `<i class="fas fa-tasks"></i> Tasks in ${selectedProject.name}`;
+            const tasksCardTitle = document.querySelector('.tasks-card h3');
+            if (tasksCardTitle) {
+                tasksCardTitle.innerHTML = `<i class="fas fa-tasks"></i> Tasks in ${selectedProject?.name || 'Project'}`;
+            }
             
-            showToast(`Now showing tasks for ${selectedProject.name}`, 'info');
+            showToast(`Now showing tasks for ${selectedProject?.name || 'project'}`, 'info');
             
         } catch (error) {
             console.error('Error selecting project:', error);
@@ -658,33 +918,29 @@
         currentProjectId = null;
         selectedProject = null;
         
-        // Update UI
         document.querySelectorAll('.project-item').forEach(item => {
             item.classList.remove('selected');
         });
-        document.getElementById('project-stats-container').style.display = 'none';
-        document.getElementById('clear-project-btn').style.display = 'none';
         
-        // Load all tasks
+        const statsContainer = document.getElementById('project-stats-container');
+        const clearBtn = document.getElementById('clear-project-btn');
+        
+        if (statsContainer) statsContainer.style.display = 'none';
+        if (clearBtn) clearBtn.style.display = 'none';
+        
         loadTasksForCurrentProject();
         
-        // Reset task section title
-        document.querySelector('.tasks-card h3').innerHTML = 
-            `<i class="fas fa-tasks"></i> Tasks`;
+        const tasksCardTitle = document.querySelector('.tasks-card h3');
+        if (tasksCardTitle) {
+            tasksCardTitle.innerHTML = `<i class="fas fa-tasks"></i> Tasks`;
+        }
         
         showToast('Now showing all tasks', 'info');
     }
     
-    function showProjectReport(projectId) {
-        const project = allProjects.find(p => p.id === projectId);
-        if (project) {
-            generateOverallReport(project);
-        }
-    }
-    
-    // Task Functions
     function renderTasksList(tasks) {
         const container = document.getElementById('tasks-container');
+        if (!container) return;
         
         if (!tasks || tasks.length === 0) {
             container.innerHTML = `
@@ -707,9 +963,7 @@
         const priorityClass = `priority-${task.priority}`;
         const dueDate = task.due_date ? new Date(task.due_date) : null;
         const isOverdue = dueDate && dueDate < new Date() && task.status !== 'completed';
-        const isToday = dueDate && dueDate.toDateString() === new Date().toDateString();
         
-        // Get priority icon
         const priorityIcon = {
             'urgent': '🔥',
             'high': '⚡',
@@ -717,13 +971,16 @@
             'low': '📄'
         }[task.priority] || '📄';
         
-        // Get status icon
         const statusIcon = {
             'completed': '✅',
             'in_progress': '🔄',
-            'pending': '⏳',
-            'blocked': '🚫'
+            'pending': '⏳'
         }[task.status] || '📝';
+        
+        // Check if user can delete this task
+        const canDelete = {% if user.role == 'tenant_admin' %}true
+                         {% elif user.role == 'team_lead' %}task.project_id === currentProjectId
+                         {% else %}task.created_by === '{{ user.id }}'{% endif %};
         
         return `
             <div class="task-card" draggable="true" data-task-id="${task.id}" onclick="showTaskDetails('${task.id}')">
@@ -732,169 +989,76 @@
                         <input type="checkbox" class="task-checkbox" 
                                ${task.status === 'completed' ? 'checked' : ''}
                                onchange="event.stopPropagation(); toggleTaskComplete('${task.id}', this.checked)">
-                        <h4>${priorityIcon} ${task.title}</h4>
+                        <h4>${priorityIcon} ${escapeHtml(task.title)}</h4>
                     </div>
                     <div class="task-badges">
                         <span class="task-priority ${priorityClass}">${task.priority}</span>
                         <span class="task-status ${statusClass}">${statusIcon} ${task.status.replace('_', ' ')}</span>
                     </div>
                 </div>
-                <p class="task-description">${task.description || 'No description'}</p>
+                <p class="task-description">${escapeHtml(task.description || 'No description')}</p>
                 <div class="task-footer">
                     <div class="task-meta">
-                        <span><i class="fas fa-project-diagram"></i> ${task.project_name}</span>
+                        <span><i class="fas fa-project-diagram"></i> ${escapeHtml(task.project_name || 'No project')}</span>
                         ${dueDate ? `
-                            <span class="${isOverdue ? 'overdue' : isToday ? 'today' : ''}">
+                            <span class="${isOverdue ? 'overdue' : ''}">
                                 <i class="fas fa-calendar"></i> ${formatDate(dueDate)}
                             </span>
                         ` : ''}
                         ${task.assignee_name ? `
-                            <span><i class="fas fa-user"></i> ${task.assignee_name}</span>
+                            <span><i class="fas fa-user"></i> ${escapeHtml(task.assignee_name)}</span>
                         ` : ''}
                     </div>
                     <div class="task-actions" onclick="event.stopPropagation()">
-                        <button class="btn-icon" onclick="openTaskModal('${task.id}')" title="Edit">
+                        <button class="btn-icon" onclick="event.stopPropagation(); openTaskModal('${task.id}')" title="Edit">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button class="btn-icon" onclick="deleteTask('${task.id}')" title="Delete">
+                        ${canDelete ? `
+                        <button class="btn-icon" onclick="event.stopPropagation(); confirmDeleteTask('${task.id}')" title="Delete">
                             <i class="fas fa-trash"></i>
                         </button>
+                        ` : ''}
                     </div>
                 </div>
             </div>
         `;
     }
     
-    function renderKanban(tasks) {
-        const columns = {
-            pending: document.getElementById('pending-tasks'),
-            in_progress: document.getElementById('in-progress-tasks'),
-            completed: document.getElementById('completed-tasks')
-        };
-        
-        // Clear all columns
-        Object.values(columns).forEach(col => col.innerHTML = '');
-        
-        // Group tasks by status
-        tasks.forEach(task => {
-            const column = columns[task.status];
-            if (column) {
-                const taskElement = createKanbanTaskElement(task);
-                column.appendChild(taskElement);
-            }
-        });
-        
-        // Add empty state if column is empty
-        Object.entries(columns).forEach(([status, column]) => {
-            if (column.children.length === 0) {
-                column.innerHTML = `
-                    <div class="empty-kanban">
-                        <i class="fas fa-inbox"></i>
-                        <p>No ${status.replace('_', ' ')} tasks</p>
-                    </div>
-                `;
-            }
-        });
-    }
-    
-    function createKanbanTaskElement(task) {
-        const element = document.createElement('div');
-        element.className = 'kanban-task';
-        element.draggable = true;
-        element.dataset.taskId = task.id;
-        element.onclick = () => showTaskDetails(task.id);
-        
-        const priorityClass = `priority-${task.priority}`;
-        const dueDate = task.due_date ? new Date(task.due_date) : null;
-        const isOverdue = dueDate && dueDate < new Date() && task.status !== 'completed';
-        
-        // Get priority icon
-        const priorityIcon = {
-            'urgent': '🔥',
-            'high': '⚡',
-            'medium': '📌',
-            'low': '📄'
-        }[task.priority] || '📄';
-        
-        element.innerHTML = `
-            <div class="kanban-task-header">
-                <h5>${priorityIcon} ${task.title}</h5>
-                <span class="kanban-priority ${priorityClass}">${task.priority}</span>
-            </div>
-            <p class="kanban-task-desc">${task.description || 'No description'}</p>
-            <div class="kanban-task-footer">
-                <span class="${isOverdue ? 'overdue' : ''}">
-                    <i class="fas fa-calendar"></i> ${task.due_date ? formatDate(task.due_date) : 'No date'}
-                </span>
-                <div class="kanban-task-actions" onclick="event.stopPropagation()">
-                    <button class="btn-icon btn-sm" onclick="event.stopPropagation(); openTaskModal('${task.id}')">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                </div>
-            </div>
-        `;
-        
-        // Add drag event
-        element.addEventListener('dragstart', function(e) {
-            e.dataTransfer.setData('text/plain', task.id);
-            this.classList.add('dragging');
-        });
-        
-        element.addEventListener('dragend', function() {
-            this.classList.remove('dragging');
-        });
-        
-        return element;
-    }
-    
-    // Drag and Drop Functions
-    function allowDrop(e) {
-        e.preventDefault();
-        e.currentTarget.classList.add('drag-over');
-    }
-    
-    async function drop(e) {
-        e.preventDefault();
-        e.currentTarget.classList.remove('drag-over');
-        
-        const taskId = e.dataTransfer.getData('text/plain');
-        const newStatus = e.currentTarget.dataset.status;
-        
-        if (taskId && newStatus) {
-            await updateTaskStatus(taskId, newStatus);
-        }
-    }
-    
-    // Task status update
-    async function updateTaskStatus(taskId, status) {
+    async function toggleTaskComplete(taskId, isCompleted) {
         try {
             const response = await fetch(`/api/tasks/${taskId}`, {
                 method: 'PUT',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({status})
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: isCompleted ? 'completed' : 'pending' })
             });
             
             const data = await response.json();
-            
             if (data.success) {
-                showToast('Task status updated', 'success');
+                showToast(`Task marked as ${isCompleted ? 'completed' : 'pending'}`, 'success');
                 loadDashboardData();
             } else {
                 showToast(data.error || 'Failed to update task', 'error');
             }
         } catch (error) {
-            console.error('Error updating task:', error);
+            console.error('Error toggling task:', error);
             showToast('Error updating task', 'error');
         }
     }
     
-    async function toggleTaskComplete(taskId, completed) {
-        const status = completed ? 'completed' : 'pending';
-        await updateTaskStatus(taskId, status);
+    function confirmDeleteTask(taskId) {
+        event?.stopPropagation();
+        document.getElementById('task-to-delete').value = taskId;
+        document.getElementById('delete-task-message').textContent = 
+            'Are you sure you want to delete this task? This action cannot be undone.';
+        document.getElementById('delete-task-modal').style.display = 'block';
     }
     
-    async function deleteTask(taskId) {
-        if (!confirm('Are you sure you want to delete this task?')) return;
+    function closeDeleteTaskModal() {
+        document.getElementById('delete-task-modal').style.display = 'none';
+    }
+    
+    async function confirmDeleteTaskAction() {
+        const taskId = document.getElementById('task-to-delete').value;
         
         try {
             const response = await fetch(`/api/tasks/${taskId}`, {
@@ -904,7 +1068,8 @@
             const data = await response.json();
             
             if (data.success) {
-                showToast('Task deleted', 'success');
+                showToast('Task deleted successfully', 'success');
+                closeDeleteTaskModal();
                 loadDashboardData();
             } else {
                 showToast(data.error || 'Failed to delete task', 'error');
@@ -915,7 +1080,185 @@
         }
     }
     
-    // Task Details
+    function populateProjectSelect() {
+        const projectSelect = document.getElementById('task-project');
+        const projectFilter = document.getElementById('project-filter');
+        
+        if (projectSelect) {
+            projectSelect.innerHTML = '<option value="">Select Project</option>';
+            allProjects.forEach(project => {
+                const option = document.createElement('option');
+                option.value = project.id;
+                option.textContent = project.name;
+                projectSelect.appendChild(option);
+            });
+        }
+        
+        if (projectFilter) {
+            projectFilter.innerHTML = '<option value="all">All Projects</option>';
+            allProjects.forEach(project => {
+                const option = document.createElement('option');
+                option.value = project.id;
+                option.textContent = project.name;
+                projectFilter.appendChild(option);
+            });
+        }
+    }
+    
+    function populateProjectFilter() {
+        const filter = document.getElementById('project-filter');
+        if (filter) {
+            filter.innerHTML = '<option value="all">All Projects</option>';
+            allProjects.forEach(project => {
+                const option = document.createElement('option');
+                option.value = project.id;
+                option.textContent = project.name;
+                filter.appendChild(option);
+            });
+        }
+    }
+    
+    function populateTaskModalProjects() {
+        const select = document.getElementById('task-project');
+        if (select) {
+            select.innerHTML = '<option value="">Select Project</option>';
+            allProjects.forEach(project => {
+                const option = document.createElement('option');
+                option.value = project.id;
+                option.textContent = project.name;
+                if (currentProjectId === project.id) {
+                    option.selected = true;
+                }
+                select.appendChild(option);
+            });
+        }
+    }
+    
+    function filterTasks() {
+        const search = document.getElementById('task-search')?.value || '';
+        const status = document.getElementById('task-filter')?.value || 'all';
+        const project = document.getElementById('project-filter')?.value || 'all';
+        
+        let filtered = allTasks;
+        
+        if (search) {
+            const searchLower = search.toLowerCase();
+            filtered = filtered.filter(task => 
+                task.title.toLowerCase().includes(searchLower) || 
+                (task.description && task.description.toLowerCase().includes(searchLower))
+            );
+        }
+        
+        if (status !== 'all') {
+            if (status === 'overdue') {
+                filtered = filtered.filter(task => {
+                    if (!task.due_date) return false;
+                    const dueDate = new Date(task.due_date);
+                    return dueDate < new Date() && task.status !== 'completed';
+                });
+            } else {
+                filtered = filtered.filter(task => task.status === status);
+            }
+        }
+        
+        if (project !== 'all') {
+            filtered = filtered.filter(task => task.project_id === project);
+        }
+        
+        if (currentView === 'kanban') {
+            renderKanban(filtered);
+        } else {
+            renderTasksList(filtered);
+        }
+    }
+    
+    function toggleKanban() {
+        const kanbanBoard = document.getElementById('kanban-board');
+        const tasksList = document.getElementById('tasks-list');
+        const toggleBtn = document.getElementById('kanban-toggle');
+        
+        if (!kanbanBoard || !tasksList || !toggleBtn) return;
+        
+        if (currentView === 'list') {
+            currentView = 'kanban';
+            kanbanBoard.style.display = 'flex';
+            tasksList.style.display = 'none';
+            toggleBtn.innerHTML = '<i class="fas fa-list"></i> List';
+            renderKanban(allTasks);
+        } else {
+            currentView = 'list';
+            kanbanBoard.style.display = 'none';
+            tasksList.style.display = 'block';
+            toggleBtn.innerHTML = '<i class="fas fa-columns"></i> Kanban';
+            renderTasksList(allTasks);
+        }
+    }
+    
+    function renderKanban(tasks) {
+        const pendingEl = document.getElementById('pending-tasks');
+        const inProgressEl = document.getElementById('in-progress-tasks');
+        const completedEl = document.getElementById('completed-tasks');
+        
+        if (!pendingEl || !inProgressEl || !completedEl) return;
+        
+        pendingEl.innerHTML = '';
+        inProgressEl.innerHTML = '';
+        completedEl.innerHTML = '';
+        
+        const pendingTasks = tasks.filter(t => t.status === 'pending');
+        const inProgressTasks = tasks.filter(t => t.status === 'in_progress');
+        const completedTasks = tasks.filter(t => t.status === 'completed');
+        
+        pendingTasks.forEach(task => {
+            pendingEl.appendChild(createKanbanTask(task));
+        });
+        
+        inProgressTasks.forEach(task => {
+            inProgressEl.appendChild(createKanbanTask(task));
+        });
+        
+        completedTasks.forEach(task => {
+            completedEl.appendChild(createKanbanTask(task));
+        });
+        
+        // Add empty state if no tasks
+        if (pendingTasks.length === 0) {
+            pendingEl.innerHTML = '<div class="empty-kanban"><p>No pending tasks</p></div>';
+        }
+        if (inProgressTasks.length === 0) {
+            inProgressEl.innerHTML = '<div class="empty-kanban"><p>No tasks in progress</p></div>';
+        }
+        if (completedTasks.length === 0) {
+            completedEl.innerHTML = '<div class="empty-kanban"><p>No completed tasks</p></div>';
+        }
+    }
+    
+    function createKanbanTask(task) {
+        const dueDate = task.due_date ? new Date(task.due_date) : null;
+        const isOverdue = dueDate && dueDate < new Date() && task.status !== 'completed';
+        
+        const div = document.createElement('div');
+        div.className = 'kanban-task';
+        div.draggable = true;
+        div.dataset.taskId = task.id;
+        div.addEventListener('dragstart', drag);
+        div.addEventListener('click', () => showTaskDetails(task.id));
+        
+        div.innerHTML = `
+            <div class="kanban-task-header">
+                <h5>${escapeHtml(task.title)}</h5>
+                <span class="kanban-priority priority-${task.priority}">${task.priority}</span>
+            </div>
+            <p class="kanban-task-desc">${escapeHtml(task.description || 'No description')}</p>
+            <div class="kanban-task-footer">
+                <span>${dueDate ? formatDate(dueDate) : 'No due date'}</span>
+                ${task.assignee_name ? `<span><i class="fas fa-user"></i> ${escapeHtml(task.assignee_name.split(' ')[0])}</span>` : ''}
+            </div>
+        `;
+        
+        return div;
+    }
+    
     async function showTaskDetails(taskId) {
         const task = allTasks.find(t => t.id === taskId);
         if (!task) return;
@@ -923,13 +1266,16 @@
         const modal = document.getElementById('task-details-modal');
         const content = document.getElementById('task-details-content');
         
+        if (!modal || !content) return;
+        
         const dueDate = task.due_date ? new Date(task.due_date) : null;
         const isOverdue = dueDate && dueDate < new Date() && task.status !== 'completed';
+        const createdDate = new Date(task.created_at);
         
         content.innerHTML = `
             <div class="task-details">
                 <div class="task-details-header">
-                    <h4>${task.title}</h4>
+                    <h4>${escapeHtml(task.title)}</h4>
                     <div class="task-details-badges">
                         <span class="task-priority priority-${task.priority}">${task.priority}</span>
                         <span class="task-status status-${task.status.replace('_', '-')}">${task.status.replace('_', ' ')}</span>
@@ -938,25 +1284,28 @@
                 
                 <div class="task-details-section">
                     <h5><i class="fas fa-align-left"></i> Description</h5>
-                    <p>${task.description || 'No description provided'}</p>
+                    <p>${escapeHtml(task.description || 'No description provided')}</p>
                 </div>
                 
-                <div class="task-details-grid">
-                    <div class="detail-item">
-                        <h6><i class="fas fa-project-diagram"></i> Project</h6>
-                        <p>${task.project_name}</p>
-                    </div>
-                    <div class="detail-item">
-                        <h6><i class="fas fa-calendar"></i> Due Date</h6>
-                        <p class="${isOverdue ? 'overdue' : ''}">${dueDate ? formatDate(dueDate) : 'No due date'}</p>
-                    </div>
-                    <div class="detail-item">
-                        <h6><i class="fas fa-user"></i> Assignee</h6>
-                        <p>${task.assignee_name || 'Unassigned'}</p>
-                    </div>
-                    <div class="detail-item">
-                        <h6><i class="fas fa-user-edit"></i> Created By</h6>
-                        <p>${task.creator_name || 'Unknown'}</p>
+                <div class="task-details-section">
+                    <h5><i class="fas fa-info-circle"></i> Details</h5>
+                    <div class="task-details-grid">
+                        <div class="detail-item">
+                            <h6><i class="fas fa-project-diagram"></i> Project</h6>
+                            <p>${escapeHtml(task.project_name)}</p>
+                        </div>
+                        <div class="detail-item">
+                            <h6><i class="fas fa-user"></i> Assignee</h6>
+                            <p>${task.assignee_name || 'Unassigned'}</p>
+                        </div>
+                        <div class="detail-item">
+                            <h6><i class="fas fa-calendar"></i> Due Date</h6>
+                            <p class="${isOverdue ? 'overdue' : ''}">${dueDate ? formatDate(dueDate) : 'No due date'}</p>
+                        </div>
+                        <div class="detail-item">
+                            <h6><i class="fas fa-clock"></i> Created</h6>
+                            <p>${formatDateTime(createdDate)} by ${task.creator_name || 'Unknown'}</p>
+                        </div>
                     </div>
                 </div>
                 
@@ -964,289 +1313,400 @@
                 <div class="task-details-section">
                     <h5><i class="fas fa-tags"></i> Tags</h5>
                     <div class="tags-container">
-                        ${task.tags.map(tag => `<span class="tag">${tag}</span>`).join('')}
+                        ${task.tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}
                     </div>
                 </div>
                 ` : ''}
                 
                 <div class="task-details-actions">
-                    <button class="btn btn-primary" onclick="openTaskModal('${taskId}')">
-                        <i class="fas fa-edit"></i> Edit Task
-                    </button>
                     <button class="btn btn-secondary" onclick="closeTaskDetailsModal()">
                         <i class="fas fa-times"></i> Close
+                    </button>
+                    <button class="btn btn-primary" onclick="closeTaskDetailsModal(); openTaskModal('${task.id}')">
+                        <i class="fas fa-edit"></i> Edit
                     </button>
                 </div>
             </div>
         `;
         
-        document.getElementById('task-details-title').textContent = task.title;
         modal.style.display = 'block';
     }
     
     function closeTaskDetailsModal() {
-        document.getElementById('task-details-modal').style.display = 'none';
+        const modal = document.getElementById('task-details-modal');
+        if (modal) modal.style.display = 'none';
     }
     
-    // AI Chat Functions
-    async function loadChatHistory() {
+    // AI Chat function - now defined in app.js but exposed here
+    window.sendAI = sendAI;
+    window.addChatMessage = addChatMessage;
+    
+    // Export other functions
+    window.selectProject = selectProject;
+    window.clearProjectSelection = clearProjectSelection;
+    window.openTaskModal = openTaskModal;
+    window.closeModal = closeModal;
+    window.saveTask = saveTask;
+    window.refreshData = loadDashboardData;
+    window.confirmDeleteTask = confirmDeleteTask;
+    window.closeDeleteTaskModal = closeDeleteTaskModal;
+    window.confirmDeleteTaskAction = confirmDeleteTaskAction;
+    window.filterTasks = filterTasks;
+    window.toggleKanban = toggleKanban;
+    window.showTaskDetails = showTaskDetails;
+    window.closeTaskDetailsModal = closeTaskDetailsModal;
+    
+    // Make formatDate available
+    window.formatDate = formatDate;
+    
+    {% if user.role == 'tenant_admin' %}
+    // Tenant Admin functions
+    window.openManageUsersModal = openManageUsersModal;
+    window.closeManageUsersModal = closeManageUsersModal;
+    window.switchUserTab = switchUserTab;
+    window.addNewUser = addNewUser;
+    window.promoteSingleUser = promoteSingleUser;
+    window.promoteSelectedUsers = promoteSelectedUsers;
+    window.openCreateProjectModal = openCreateProjectModal;
+    window.closeCreateProjectModal = closeCreateProjectModal;
+    window.createNewProject = createNewProject;
+    window.openProjectManagementModal = openProjectManagementModal;
+    window.closeProjectManagementModal = closeProjectManagementModal;
+    window.deleteProject = deleteProject;
+    
+    // Define tenant admin functions
+    function openManageUsersModal() {
+        document.getElementById('manage-users-modal').style.display = 'block';
+        loadUsersForManagement();
+    }
+    
+    function closeManageUsersModal() {
+        document.getElementById('manage-users-modal').style.display = 'none';
+    }
+    
+    function switchUserTab(tabName) {
+        // Hide all tabs
+        document.querySelectorAll('.tab-content').forEach(tab => {
+            tab.classList.remove('active');
+        });
+        document.querySelectorAll('.tab-button').forEach(button => {
+            button.classList.remove('active');
+        });
+        
+        // Show selected tab
+        const tabElement = document.getElementById(`${tabName}-tab`);
+        const buttonElement = document.querySelector(`button[onclick="switchUserTab('${tabName}')"]`);
+        
+        if (tabElement) tabElement.classList.add('active');
+        if (buttonElement) buttonElement.classList.add('active');
+    }
+    
+    async function loadUsersForManagement() {
         try {
-            const response = await fetch('/api/ai/history?limit=10');
+            const response = await fetch('/api/users');
             const data = await response.json();
             
-            if (data.success && data.history.length > 0) {
-                const container = document.getElementById('chat-messages');
-                // Clear initial message
-                container.innerHTML = '';
-                
-                // Add history messages
-                data.history.forEach(history => {
-                    if (history.response) {
-                        const response = JSON.parse(history.response);
-                        addChatMessage(history.message, 'user', new Date(history.created_at));
-                        addChatMessage(response.response, 'ai', new Date(history.created_at));
-                    }
-                });
+            if (data.success) {
+                renderUsersList(data.users);
+                renderPromoteUsersList(data.users);
             }
         } catch (error) {
-            console.error('Error loading chat history:', error);
+            console.error('Error loading users:', error);
         }
     }
     
-    function useQuickCommand(command) {
-        document.getElementById('chat-input').value = command;
-        sendAI();
+    function renderUsersList(users) {
+        const container = document.getElementById('users-list-container');
+        if (!container) return;
+        
+        if (!users || users.length === 0) {
+            container.innerHTML = '<p class="empty-message">No users found</p>';
+            return;
+        }
+        
+        container.innerHTML = users.map(user => `
+            <div class="user-management-item">
+                <div class="user-info">
+                    <div class="user-avatar">${user.full_name[0].toUpperCase()}</div>
+                    <div class="user-details">
+                        <h5>${escapeHtml(user.full_name)}</h5>
+                        <p class="user-email">${escapeHtml(user.email)}</p>
+                        <div class="user-meta">
+                            <span class="user-role ${user.role}">${user.role.replace('_', ' ')}</span>
+                            <span class="user-department">${escapeHtml(user.department || 'No department')}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="user-actions">
+                    ${user.role !== 'team_lead' ? `
+                    <button class="btn btn-sm btn-success" onclick="promoteSingleUser('${user.id}', '${escapeHtml(user.full_name)}')">
+                        <i class="fas fa-user-plus"></i> Promote to Team Lead
+                    </button>
+                    ` : `
+                    <span class="already-lead">Team Lead</span>
+                    `}
+                </div>
+            </div>
+        `).join('');
     }
     
-    function resetAIInteraction() {
-        aiConversationState = {
-            isInteractive: false,
-            pendingTaskData: {},
-            conversationStep: 0,
-            currentAction: null,
-            awaitingConfirmation: false
+    function renderPromoteUsersList(users) {
+        const container = document.getElementById('promote-users-list');
+        if (!container) return;
+        
+        const regularUsers = users.filter(user => user.role === 'user');
+        
+        if (regularUsers.length === 0) {
+            container.innerHTML = '<p class="empty-message">No users available for promotion</p>';
+            return;
+        }
+        
+        container.innerHTML = regularUsers.map(user => `
+            <div class="promote-user-item">
+                <label class="checkbox-label">
+                    <input type="checkbox" value="${user.id}" class="promote-user-checkbox">
+                    <span class="checkmark"></span>
+                    <div class="user-info-small">
+                        <span class="user-name">${escapeHtml(user.full_name)}</span>
+                        <span class="user-email">${escapeHtml(user.email)}</span>
+                    </div>
+                </label>
+            </div>
+        `).join('');
+    }
+    
+    function searchUsers() {
+        const searchTerm = document.getElementById('user-search')?.value.toLowerCase() || '';
+        const userItems = document.querySelectorAll('.user-management-item');
+        
+        userItems.forEach(item => {
+            const userName = item.querySelector('h5')?.textContent.toLowerCase() || '';
+            const userEmail = item.querySelector('.user-email')?.textContent.toLowerCase() || '';
+            
+            if (userName.includes(searchTerm) || userEmail.includes(searchTerm)) {
+                item.style.display = 'flex';
+            } else {
+                item.style.display = 'none';
+            }
+        });
+    }
+    
+    async function addNewUser(e) {
+        e.preventDefault();
+        
+        const userData = {
+            email: document.getElementById('new-user-email').value,
+            password: document.getElementById('new-user-password').value,
+            full_name: document.getElementById('new-user-fullname').value,
+            role: document.getElementById('new-user-role').value,
+            department: document.getElementById('new-user-department').value
         };
         
-        // Hide interactive input
-        document.getElementById('interactive-input').style.display = 'none';
-        document.getElementById('chat-input').style.display = 'block';
-        document.getElementById('send-button').innerHTML = '<i class="fas fa-paper-plane"></i> Send';
-    }
-    
-    async function sendAI() {
-        const input = document.getElementById('chat-input');
-        const message = input.value.trim();
-        
-        if (!message) return;
-        
-        // Add user message to chat
-        addChatMessage(message, 'user');
-        input.value = '';
-        
         try {
-            // Show typing indicator
-            const typingIndicator = addTypingIndicator();
-            
-            const response = await fetch('/api/ai/command', {
+            const response = await fetch('/api/tenant/users', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    message: message,
-                    context: aiConversationState
-                })
+                body: JSON.stringify(userData)
             });
-            
-            // Remove typing indicator
-            typingIndicator.remove();
             
             const data = await response.json();
             
             if (data.success) {
-                const aiResponse = data.ai_response;
-                
-                // Add AI response
-                addChatMessage(aiResponse.response, 'ai');
-                
-                // Handle interactive mode
-                if (aiResponse.interactive_mode || aiResponse.requires_more_info) {
-                    aiConversationState.isInteractive = true;
-                    aiConversationState.currentAction = aiResponse.action;
-                    
-                    // Show interactive input
-                    showInteractivePrompt(aiResponse);
-                } else if (aiResponse.action === 'ask_confirmation') {
-                    aiConversationState.awaitingConfirmation = true;
-                    showConfirmationPrompt(aiResponse);
-                } else if (data.action_performed) {
-                    // Refresh data if action was performed
-                    showToast('Action completed successfully!', 'success');
-                    loadDashboardData();
-                }
-                
+                showToast('User added successfully', 'success');
+                document.getElementById('add-user-form').reset();
+                loadUsersForManagement();
+                loadDashboardData(); // Refresh stats
             } else {
-                addChatMessage('Sorry, I encountered an error. Please try again.', 'ai');
+                showToast(data.error || 'Failed to add user', 'error');
             }
         } catch (error) {
-            console.error('AI error:', error);
-            addChatMessage('Sorry, I encountered an error. Please try again.', 'ai');
+            console.error('Error adding user:', error);
+            showToast('Error adding user', 'error');
         }
     }
     
-    function addTypingIndicator() {
-        const container = document.getElementById('chat-messages');
-        const typingDiv = document.createElement('div');
-        typingDiv.className = 'chat-message ai typing';
-        typingDiv.innerHTML = `
-            <div class="message-avatar">
-                <i class="fas fa-robot"></i>
-            </div>
-            <div class="message-content">
-                <div class="message-sender">AI Assistant</div>
-                <div class="typing-indicator">
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                </div>
-            </div>
-        `;
-        container.appendChild(typingDiv);
-        container.scrollTop = container.scrollHeight;
-        return typingDiv;
-    }
-    
-    function showInteractivePrompt(aiResponse) {
-        const interactiveInput = document.getElementById('interactive-input');
-        const promptElement = document.getElementById('interactive-prompt');
-        const optionsElement = document.getElementById('interactive-options');
+    async function promoteSingleUser(userId, userName) {
+        if (!confirm(`Promote ${userName} to Team Lead?`)) return;
         
-        promptElement.textContent = aiResponse.followup_question || 'Please provide more information:';
-        
-        // Show suggestions if available
-        if (aiResponse.suggestions && aiResponse.suggestions.length > 0) {
-            optionsElement.innerHTML = aiResponse.suggestions.map(suggestion => `
-                <button class="btn btn-sm btn-outline" onclick="useSuggestion('${suggestion}')">
-                    ${suggestion}
-                </button>
-            `).join('');
-            optionsElement.style.display = 'flex';
-        } else {
-            optionsElement.style.display = 'none';
-        }
-        
-        interactiveInput.style.display = 'block';
-        document.getElementById('chat-input').style.display = 'none';
-        document.getElementById('send-button').innerHTML = '<i class="fas fa-check"></i> Confirm';
-        
-        // Update button click handler
-        const sendButton = document.getElementById('send-button');
-        sendButton.onclick = function() {
-            const input = document.getElementById('chat-input');
-            const response = input.value.trim();
-            if (response) {
-                processInteractiveResponse(response);
-            }
-        };
-    }
-    
-    function showConfirmationPrompt(aiResponse) {
-        const interactiveInput = document.getElementById('interactive-input');
-        const promptElement = document.getElementById('interactive-prompt');
-        const optionsElement = document.getElementById('interactive-options');
-        
-        promptElement.textContent = aiResponse.response;
-        optionsElement.innerHTML = `
-            <button class="btn btn-success" onclick="confirmAction(true)">
-                <i class="fas fa-check"></i> Yes, proceed
-            </button>
-            <button class="btn btn-danger" onclick="confirmAction(false)">
-                <i class="fas fa-times"></i> No, cancel
-            </button>
-        `;
-        optionsElement.style.display = 'flex';
-        
-        interactiveInput.style.display = 'block';
-        document.getElementById('chat-input').style.display = 'none';
-        document.getElementById('send-button').style.display = 'none';
-    }
-    
-    function useSuggestion(suggestion) {
-        document.getElementById('chat-input').value = suggestion;
-        document.getElementById('send-button').click();
-    }
-    
-    async function processInteractiveResponse(response) {
-        // Add user response to chat
-        addChatMessage(response, 'user');
-        
-        // Send to AI
-        const input = document.getElementById('chat-input');
-        input.value = response;
-        await sendAI();
-        
-        // Reset interactive input
-        resetInteractiveInput();
-    }
-    
-    async function confirmAction(confirmed) {
-        if (confirmed) {
-            // Add confirmation to chat
-            addChatMessage('Yes, proceed', 'user');
+        try {
+            const response = await fetch(`/api/users/${userId}/promote`, {
+                method: 'PUT'
+            });
             
-            // Send confirmation to AI
-            const input = document.getElementById('chat-input');
-            input.value = 'yes';
-            await sendAI();
-        } else {
-            // Add cancellation to chat
-            addChatMessage('No, cancel', 'user');
-            addChatMessage('Action cancelled. How else can I help you?', 'ai');
-            aiConversationState.awaitingConfirmation = false;
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast('User promoted to Team Lead', 'success');
+                loadUsersForManagement();
+                loadDashboardData(); // Refresh stats
+            } else {
+                showToast(data.error || 'Failed to promote user', 'error');
+            }
+        } catch (error) {
+            console.error('Error promoting user:', error);
+            showToast('Error promoting user', 'error');
+        }
+    }
+    
+    async function promoteSelectedUsers() {
+        const checkboxes = document.querySelectorAll('.promote-user-checkbox:checked');
+        if (checkboxes.length === 0) {
+            showToast('Please select users to promote', 'warning');
+            return;
         }
         
-        resetInteractiveInput();
+        if (!confirm(`Promote ${checkboxes.length} user(s) to Team Lead?`)) return;
+        
+        try {
+            const userIds = Array.from(checkboxes).map(cb => cb.value);
+            let successCount = 0;
+            
+            for (const userId of userIds) {
+                const response = await fetch(`/api/users/${userId}/promote`, {
+                    method: 'PUT'
+                });
+                const data = await response.json();
+                if (data.success) successCount++;
+            }
+            
+            showToast(`Promoted ${successCount} user(s) to Team Lead`, 'success');
+            loadUsersForManagement();
+            loadDashboardData(); // Refresh stats
+        } catch (error) {
+            console.error('Error promoting users:', error);
+            showToast('Error promoting users', 'error');
+        }
     }
     
-    function resetInteractiveInput() {
-        document.getElementById('interactive-input').style.display = 'none';
-        document.getElementById('chat-input').style.display = 'block';
-        document.getElementById('send-button').innerHTML = '<i class="fas fa-paper-plane"></i> Send';
-        document.getElementById('send-button').style.display = 'block';
-        document.getElementById('send-button').onclick = sendAI;
-        document.getElementById('chat-input').value = '';
+    function openCreateProjectModal() {
+        document.getElementById('create-project-modal').style.display = 'block';
     }
     
-    function addChatMessage(text, sender, timestamp = new Date()) {
-        const container = document.getElementById('chat-messages');
-        const messageDiv = document.createElement('div');
-        messageDiv.className = `chat-message ${sender}`;
+    function closeCreateProjectModal() {
+        document.getElementById('create-project-modal').style.display = 'none';
+    }
+    
+    async function createNewProject(e) {
+        e.preventDefault();
         
-        const time = timestamp.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        const projectData = {
+            name: document.getElementById('project-name').value,
+            description: document.getElementById('project-description').value,
+            color: document.getElementById('project-color').value,
+            status: document.getElementById('project-status').value,
+            start_date: document.getElementById('project-start-date').value || null,
+            end_date: document.getElementById('project-end-date').value || null,
+            team_members: Array.from(document.getElementById('project-team-members').selectedOptions)
+                              .map(option => option.value),
+            tags: document.getElementById('project-tags').value.split(',').map(tag => tag.trim()).filter(tag => tag)
+        };
         
-        messageDiv.innerHTML = `
-            <div class="message-avatar">
-                <i class="fas fa-${sender === 'ai' ? 'robot' : 'user'}"></i>
-            </div>
-            <div class="message-content">
-                <div class="message-sender">${sender === 'ai' ? 'AI Assistant' : 'You'}</div>
-                <div class="message-text">${text}</div>
-                <div class="message-time">${time}</div>
+        try {
+            const response = await fetch('/api/projects', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(projectData)
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast('Project created successfully', 'success');
+                closeCreateProjectModal();
+                loadDashboardData();
+            } else {
+                showToast(data.error || 'Failed to create project', 'error');
+            }
+        } catch (error) {
+            console.error('Error creating project:', error);
+            showToast('Error creating project', 'error');
+        }
+    }
+    
+    function openProjectManagementModal() {
+        document.getElementById('project-management-modal').style.display = 'block';
+        loadProjectsForManagement();
+    }
+    
+    function closeProjectManagementModal() {
+        document.getElementById('project-management-modal').style.display = 'none';
+    }
+    
+    async function loadProjectsForManagement() {
+        try {
+            const response = await fetch('/api/projects');
+            const data = await response.json();
+            
+            if (data.success) {
+                renderProjectsManagement(data.projects);
+            }
+        } catch (error) {
+            console.error('Error loading projects:', error);
+        }
+    }
+    
+    function renderProjectsManagement(projects) {
+        const container = document.getElementById('project-management-content');
+        if (!container) return;
+        
+        container.innerHTML = `
+            <h4>All Projects in {{ user.tenant_name }}</h4>
+            <div class="projects-management-list">
+                ${projects.map(project => `
+                    <div class="project-management-item">
+                        <div class="project-info">
+                            <div class="project-color-small" style="background-color: ${project.color || '#4361ee'}"></div>
+                            <div>
+                                <h5>${escapeHtml(project.name)}</h5>
+                                <p class="project-description-small">${escapeHtml(project.description || 'No description')}</p>
+                                <div class="project-stats-small">
+                                    <span><i class="fas fa-tasks"></i> ${project.task_count || 0} tasks</span>
+                                    <span><i class="fas fa-users"></i> ${project.team_size || 0} members</span>
+                                    <span><i class="fas fa-calendar"></i> ${project.start_date ? formatDate(project.start_date) : 'No start date'}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="project-actions">
+                            <button class="btn btn-sm btn-danger" onclick="deleteProject('${project.id}', '${escapeHtml(project.name)}')">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </div>
+                `).join('')}
             </div>
         `;
-        
-        container.appendChild(messageDiv);
-        container.scrollTop = container.scrollHeight;
-        
-        // Keep only last 20 messages
-        const messages = container.querySelectorAll('.chat-message');
-        if (messages.length > 20) {
-            messages[0].remove();
-        }
     }
     
-    // Modal Functions
-    function openTaskModal(taskId = null) {
+    async function deleteProject(projectId, projectName) {
+        if (!confirm(`Delete project "${projectName}"? This will also delete all tasks in this project.`)) return;
+        
+        try {
+            const response = await fetch(`/api/projects/${projectId}`, {
+                method: 'DELETE'
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast('Project deleted successfully', 'success');
+                loadProjectsForManagement();
+                loadDashboardData();
+            } else {
+                showToast(data.error || 'Failed to delete project', 'error');
+            }
+        } catch (error) {
+            console.error('Error deleting project:', error);
+            showToast('Error deleting project', 'error');
+        }
+    }
+    {% endif %}
+    
+    // Common Functions
+    async function openTaskModal(taskId = null) {
         const modal = document.getElementById('task-modal');
         const title = document.getElementById('modal-title');
+        
+        if (!modal || !title) return;
         
         if (taskId) {
             title.textContent = 'Edit Task';
@@ -1256,11 +1716,24 @@
                 document.getElementById('task-title').value = task.title;
                 document.getElementById('task-description').value = task.description || '';
                 document.getElementById('task-project').value = task.project_id;
-                document.getElementById('task-due-date').value = task.due_date || '';
+                
+                if (task.due_date) {
+                    const dueDate = new Date(task.due_date);
+                    document.getElementById('task-due-date').value = dueDate.toISOString().split('T')[0];
+                } else {
+                    document.getElementById('task-due-date').value = '';
+                }
+                
                 document.getElementById('task-priority').value = task.priority;
                 document.getElementById('task-status').value = task.status;
                 document.getElementById('task-estimated-hours').value = task.estimated_hours || '';
                 document.getElementById('task-tags').value = (task.tags || []).join(', ');
+                
+                // Set assignee if select exists
+                const assigneeSelect = document.getElementById('task-assignee');
+                if (assigneeSelect && task.assignee_id) {
+                    assigneeSelect.value = task.assignee_id;
+                }
             }
         } else {
             title.textContent = 'Create Task';
@@ -1269,7 +1742,11 @@
             document.getElementById('task-status').value = 'pending';
             document.getElementById('task-priority').value = 'medium';
             
-            // Set default project if one is selected
+            // Set default assignee for user role
+            {% if user.role == 'user' %}
+            document.getElementById('task-assignee').value = '{{ user.id }}';
+            {% endif %}
+            
             if (currentProjectId) {
                 document.getElementById('task-project').value = currentProjectId;
             }
@@ -1279,7 +1756,8 @@
     }
     
     function closeModal() {
-        document.getElementById('task-modal').style.display = 'none';
+        const modal = document.getElementById('task-modal');
+        if (modal) modal.style.display = 'none';
     }
     
     async function saveTask(e) {
@@ -1296,6 +1774,12 @@
             estimated_hours: parseFloat(document.getElementById('task-estimated-hours').value) || null,
             tags: document.getElementById('task-tags').value.split(',').map(tag => tag.trim()).filter(tag => tag)
         };
+        
+        // Add assignee
+        const assigneeSelect = document.getElementById('task-assignee');
+        if (assigneeSelect && assigneeSelect.value) {
+            formData.assignee_id = assigneeSelect.value;
+        }
         
         try {
             let response;
@@ -1328,283 +1812,11 @@
         }
     }
     
-    function populateProjectSelect() {
-        const select = document.getElementById('task-project');
-        select.innerHTML = allProjects.map(project => `
-            <option value="${project.id}" ${currentProjectId === project.id ? 'selected' : ''}>
-                ${project.name}
-            </option>
-        `).join('');
-    }
-    
-    // View Toggle Functions
-    function toggleKanban() {
-        const kanbanBoard = document.getElementById('kanban-board');
-        const tasksList = document.getElementById('tasks-list');
-        const toggleBtn = document.getElementById('kanban-toggle');
-        
-        if (currentView === 'list') {
-            currentView = 'kanban';
-            kanbanBoard.style.display = 'flex';
-            tasksList.style.display = 'none';
-            toggleBtn.innerHTML = '<i class="fas fa-list"></i> List';
-            renderKanban(allTasks);
-        } else {
-            currentView = 'list';
-            kanbanBoard.style.display = 'none';
-            tasksList.style.display = 'block';
-            toggleBtn.innerHTML = '<i class="fas fa-columns"></i> Kanban';
-            renderTasksList(allTasks);
-        }
-    }
-    
-    function filterTasks() {
-        const search = document.getElementById('task-search').value.toLowerCase();
-        const filter = document.getElementById('task-filter').value;
-        
-        let filtered = allTasks;
-        
-        // Apply search filter
-        if (search) {
-            filtered = filtered.filter(task => 
-                task.title.toLowerCase().includes(search) || 
-                (task.description && task.description.toLowerCase().includes(search))
-            );
-        }
-        
-        // Apply status filter
-        if (filter !== 'all') {
-            if (filter === 'overdue') {
-                filtered = filtered.filter(task => 
-                    task.due_date && new Date(task.due_date) < new Date() && 
-                    task.status !== 'completed'
-                );
-            } else {
-                filtered = filtered.filter(task => task.status === filter);
-            }
-        }
-        
-        if (currentView === 'kanban') {
-            renderKanban(filtered);
-        } else {
-            renderTasksList(filtered);
-        }
-    }
-    
-    // Report Functions
-    async function generateOverallReport(project = null) {
-        try {
-            showLoading();
-            
-            const response = await fetch('/api/report/overall');
-            const data = await response.json();
-            
-            if (data.success) {
-                const report = data.report;
-                
-                let reportHTML = `
-                    <div class="report-header">
-                        <h4>${project ? `Report for ${project.name}` : 'Overall Task Report'}</h4>
-                        <span class="report-date">Generated: ${new Date(report.generated_at).toLocaleString()}</span>
-                    </div>
-                    
-                    <div class="report-summary">
-                        <div class="report-summary-cards">
-                            <div class="report-summary-card">
-                                <div class="summary-value">${report.summary.total_tasks}</div>
-                                <div class="summary-label">Total Tasks</div>
-                            </div>
-                            <div class="report-summary-card success">
-                                <div class="summary-value">${report.summary.completed_tasks}</div>
-                                <div class="summary-label">Completed</div>
-                            </div>
-                            <div class="report-summary-card warning">
-                                <div class="summary-value">${report.summary.pending_tasks}</div>
-                                <div class="summary-label">Pending</div>
-                            </div>
-                            <div class="report-summary-card danger">
-                                <div class="summary-value">${report.summary.overdue_tasks}</div>
-                                <div class="summary-label">Overdue</div>
-                            </div>
-                            <div class="report-summary-card info">
-                                <div class="summary-value">${report.summary.completion_rate}%</div>
-                                <div class="summary-label">Completion Rate</div>
-                            </div>
-                        </div>
-                    </div>
-                `;
-                
-                // Projects breakdown
-                if (Object.keys(report.projects).length > 0) {
-                    reportHTML += `
-                        <div class="report-section">
-                            <h5><i class="fas fa-project-diagram"></i> Projects Breakdown</h5>
-                            <div class="projects-breakdown">
-                    `;
-                    
-                    for (const [projectName, stats] of Object.entries(report.projects)) {
-                        const completionRate = stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
-                        const overduePercent = stats.total > 0 ? Math.round((stats.overdue / stats.total) * 100) : 0;
-                        
-                        reportHTML += `
-                            <div class="project-breakdown-item">
-                                <div class="project-breakdown-header">
-                                    <h6>${projectName}</h6>
-                                    <span class="completion-rate">${completionRate}%</span>
-                                </div>
-                                <div class="project-breakdown-stats">
-                                    <div class="stat-row">
-                                        <span>Total Tasks:</span>
-                                        <span class="stat-value">${stats.total}</span>
-                                    </div>
-                                    <div class="stat-row">
-                                        <span class="completed">✓ Completed:</span>
-                                        <span class="stat-value">${stats.completed}</span>
-                                    </div>
-                                    <div class="stat-row">
-                                        <span class="pending">⏳ Pending:</span>
-                                        <span class="stat-value">${stats.pending}</span>
-                                    </div>
-                                    ${stats.overdue > 0 ? `
-                                    <div class="stat-row">
-                                        <span class="overdue">⚠ Overdue:</span>
-                                        <span class="stat-value">${stats.overdue} (${overduePercent}%)</span>
-                                    </div>
-                                    ` : ''}
-                                </div>
-                            </div>
-                        `;
-                    }
-                    
-                    reportHTML += `
-                            </div>
-                        </div>
-                    `;
-                }
-                
-                // Priority distribution
-                reportHTML += `
-                    <div class="report-section">
-                        <h5><i class="fas fa-flag"></i> Priority Distribution</h5>
-                        <div class="priority-distribution">
-                `;
-                
-                const totalTasks = report.summary.total_tasks;
-                const priorities = ['urgent', 'high', 'medium', 'low'];
-                
-                priorities.forEach(priority => {
-                    const count = report.priority_distribution[priority] || 0;
-                    const percentage = totalTasks > 0 ? Math.round((count / totalTasks) * 100) : 0;
-                    
-                    if (count > 0) {
-                        const priorityLabel = priority.charAt(0).toUpperCase() + priority.slice(1);
-                        reportHTML += `
-                            <div class="priority-item priority-${priority}">
-                                <div class="priority-header">
-                                    <span class="priority-name">${priorityLabel}</span>
-                                    <span class="priority-count">${count} (${percentage}%)</span>
-                                </div>
-                                <div class="priority-bar">
-                                    <div class="priority-bar-fill" style="width: ${percentage}%"></div>
-                                </div>
-                            </div>
-                        `;
-                    }
-                });
-                
-                reportHTML += `
-                        </div>
-                    </div>
-                    
-                    <div class="report-actions">
-                        <button class="btn btn-primary" onclick="printReport()">
-                            <i class="fas fa-print"></i> Print Report
-                        </button>
-                        <button class="btn btn-secondary" onclick="exportReport()">
-                            <i class="fas fa-download"></i> Export as CSV
-                        </button>
-                        <button class="btn btn-success" onclick="shareReport()">
-                            <i class="fas fa-share"></i> Share Report
-                        </button>
-                    </div>
-                `;
-                
-                document.getElementById('report-content').innerHTML = reportHTML;
-                document.getElementById('report-modal').style.display = 'block';
-            }
-            
-            hideLoading();
-            
-        } catch (error) {
-            console.error('Error generating report:', error);
-            showToast('Failed to generate report', 'error');
-            hideLoading();
-        }
-    }
-    
-    function closeReportModal() {
-        document.getElementById('report-modal').style.display = 'none';
-    }
-    
-    function printReport() {
-        const printWindow = window.open('', '_blank');
-        const reportContent = document.getElementById('report-content').innerHTML;
-        
-        printWindow.document.write(`
-            <html>
-                <head>
-                    <title>Task Report</title>
-                    <style>
-                        body { font-family: Arial, sans-serif; padding: 20px; }
-                        .report-header { margin-bottom: 20px; }
-                        .report-summary-cards { display: flex; gap: 15px; margin-bottom: 30px; }
-                        .report-summary-card { 
-                            flex: 1; 
-                            padding: 20px; 
-                            border-radius: 8px; 
-                            text-align: center;
-                            border: 1px solid #ddd;
-                        }
-                        .summary-value { font-size: 24px; font-weight: bold; margin-bottom: 5px; }
-                        .summary-label { font-size: 12px; color: #666; }
-                        .report-section { margin-bottom: 30px; }
-                        .project-breakdown-item { 
-                            margin-bottom: 15px; 
-                            padding: 15px; 
-                            border: 1px solid #ddd;
-                            border-radius: 6px;
-                        }
-                        @media print {
-                            .report-actions { display: none; }
-                        }
-                    </style>
-                </head>
-                <body>
-                    ${reportContent}
-                </body>
-            </html>
-        `);
-        printWindow.document.close();
-        printWindow.print();
-    }
-    
-    function exportReport() {
-        // Create CSV content
+    function exportTasks() {
         let csvContent = "Task Report\n\n";
-        csvContent += "Category,Count\n";
-        csvContent += `Total Tasks,${allTasks.length}\n`;
-        csvContent += `Completed,${allTasks.filter(t => t.status === 'completed').length}\n`;
-        csvContent += `Pending,${allTasks.filter(t => t.status === 'pending').length}\n`;
-        csvContent += `In Progress,${allTasks.filter(t => t.status === 'in_progress').length}\n`;
-        csvContent += `Overdue,${allTasks.filter(t => {
-            if (!t.due_date || t.status === 'completed') return false;
-            return new Date(t.due_date) < new Date();
-        }).length}\n\n`;
-        
-        csvContent += "Tasks\n";
-        csvContent += "Title,Project,Status,Priority,Due Date,Assignee\n";
+        csvContent += "Title,Project,Status,Priority,Due Date,Assignee,Created By\n";
         allTasks.forEach(task => {
-            csvContent += `"${task.title}","${task.project_name}","${task.status}","${task.priority}","${task.due_date || ''}","${task.assignee_name || ''}"\n`;
+            csvContent += `"${task.title}","${task.project_name}","${task.status}","${task.priority}","${task.due_date || ''}","${task.assignee_name || ''}","${task.creator_name || ''}"\n`;
         });
         
         const blob = new Blob([csvContent], { type: 'text/csv' });
@@ -1614,110 +1826,130 @@
         a.download = 'task_report_' + new Date().toISOString().split('T')[0] + '.csv';
         a.click();
         
-        showToast('Report exported successfully', 'success');
+        showToast('Tasks exported successfully', 'success');
     }
     
-    function shareReport() {
-        if (navigator.share) {
-            navigator.share({
-                title: 'Task Report',
-                text: `Check out my task report: ${allTasks.length} total tasks, ${allTasks.filter(t => t.status === 'completed').length} completed`,
-                url: window.location.href
-            })
-            .then(() => showToast('Report shared successfully', 'success'))
-            .catch(error => console.log('Error sharing:', error));
-        } else {
-            showToast('Web Share API not supported in your browser', 'info');
-        }
+    function closeReportModal() {
+        const modal = document.getElementById('report-modal');
+        if (modal) modal.style.display = 'none';
     }
     
-    // Utility Functions
-    function formatDate(date) {
-        if (!date) return 'No date';
-        if (typeof date === 'string') {
-            date = new Date(date);
-        }
-        if (date instanceof Date) {
-            const now = new Date();
-            const diffTime = date - now;
-            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-            
-            if (diffDays === 0) return 'Today';
-            if (diffDays === 1) return 'Tomorrow';
-            if (diffDays === -1) return 'Yesterday';
-            if (diffDays < 0) return `${Math.abs(diffDays)} days ago`;
-            if (diffDays <= 7) return `In ${diffDays} days`;
-            
-            return date.toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-            });
-        }
-        return String(date);
+    function generateOverallReport() {
+        const modal = document.getElementById('report-modal');
+        const content = document.getElementById('report-content');
+        
+        if (!modal || !content) return;
+        
+        const now = new Date();
+        const totalTasks = allTasks.length;
+        const completedTasks = allTasks.filter(t => t.status === 'completed').length;
+        const pendingTasks = allTasks.filter(t => t.status === 'pending').length;
+        const inProgressTasks = allTasks.filter(t => t.status === 'in_progress').length;
+        const overdueTasks = allTasks.filter(t => {
+            if (!t.due_date) return false;
+            const dueDate = new Date(t.due_date);
+            return dueDate < now && t.status !== 'completed';
+        }).length;
+        
+        const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+        
+        content.innerHTML = `
+            <div class="report">
+                <div class="report-header">
+                    <h4>Task Management Report</h4>
+                    <div class="report-date">Generated on ${now.toLocaleDateString()} at ${now.toLocaleTimeString()}</div>
+                </div>
+                
+                <div class="report-summary">
+                    <div class="report-summary-cards">
+                        <div class="report-summary-card success">
+                            <div class="summary-value">${completedTasks}</div>
+                            <div class="summary-label">Completed</div>
+                        </div>
+                        <div class="report-summary-card warning">
+                            <div class="summary-value">${pendingTasks + inProgressTasks}</div>
+                            <div class="summary-label">In Progress</div>
+                        </div>
+                        <div class="report-summary-card danger">
+                            <div class="summary-value">${overdueTasks}</div>
+                            <div class="summary-label">Overdue</div>
+                        </div>
+                        <div class="report-summary-card info">
+                            <div class="summary-value">${completionRate}%</div>
+                            <div class="summary-label">Completion Rate</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="report-section">
+                    <h5><i class="fas fa-chart-pie"></i> Task Distribution</h5>
+                    <div class="priority-distribution">
+                        ${['urgent', 'high', 'medium', 'low'].map(priority => {
+                            const count = allTasks.filter(t => t.priority === priority).length;
+                            const percentage = totalTasks > 0 ? Math.round((count / totalTasks) * 100) : 0;
+                            return `
+                                <div class="priority-item priority-${priority}">
+                                    <div class="priority-header">
+                                        <span class="priority-name">${priority.charAt(0).toUpperCase() + priority.slice(1)}</span>
+                                        <span class="priority-count">${count} tasks (${percentage}%)</span>
+                                    </div>
+                                    <div class="priority-bar">
+                                        <div class="priority-bar-fill" style="width: ${percentage}%"></div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+                
+                ${allProjects.length > 0 ? `
+                <div class="report-section">
+                    <h5><i class="fas fa-project-diagram"></i> Projects Overview</h5>
+                    <div class="projects-breakdown">
+                        ${allProjects.map(project => {
+                            const projectTasks = allTasks.filter(t => t.project_id === project.id);
+                            const projectCompleted = projectTasks.filter(t => t.status === 'completed').length;
+                            const projectRate = projectTasks.length > 0 ? Math.round((projectCompleted / projectTasks.length) * 100) : 0;
+                            
+                            return `
+                                <div class="project-breakdown-item">
+                                    <div class="project-breakdown-header">
+                                        <h6>${escapeHtml(project.name)}</h6>
+                                        <span class="completion-rate">${projectRate}% complete</span>
+                                    </div>
+                                    <div class="project-breakdown-stats">
+                                        <div class="stat-row">
+                                            <span>Total Tasks:</span>
+                                            <span class="stat-value">${projectTasks.length}</span>
+                                        </div>
+                                        <div class="stat-row">
+                                            <span class="completed">Completed:</span>
+                                            <span class="stat-value">${projectCompleted}</span>
+                                        </div>
+                                        <div class="stat-row">
+                                            <span class="pending">Pending/In Progress:</span>
+                                            <span class="stat-value">${projectTasks.length - projectCompleted}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+                ` : ''}
+                
+                <div class="report-actions">
+                    <button class="btn btn-primary" onclick="exportTasks()">
+                        <i class="fas fa-download"></i> Export as CSV
+                    </button>
+                    <button class="btn btn-secondary" onclick="closeReportModal()">
+                        <i class="fas fa-times"></i> Close
+                    </button>
+                </div>
+            </div>
+        `;
+        
+        modal.style.display = 'block';
     }
-    
-    function refreshData() {
-        loadDashboardData();
-        showToast('Dashboard refreshed', 'info');
-    }
-    
-    function startAutoRefresh() {
-        // Refresh every 5 minutes
-        setInterval(() => {
-            if (!document.hidden) {
-                loadDashboardData();
-            }
-        }, 300000);
-    }
-    
-    function showLoading() {
-        if (!document.getElementById('loading-overlay')) {
-            const overlay = document.createElement('div');
-            overlay.id = 'loading-overlay';
-            overlay.className = 'loading-overlay';
-            overlay.innerHTML = '<div class="spinner"></div>';
-            document.body.appendChild(overlay);
-        }
-    }
-    
-    function hideLoading() {
-        const overlay = document.getElementById('loading-overlay');
-        if (overlay) {
-            overlay.remove();
-        }
-    }
-    
-    // Initialize drag and drop events
-    document.addEventListener('dragenter', function(e) {
-        if (e.target.classList.contains('kanban-tasks')) {
-            e.target.classList.add('drag-over');
-        }
-    });
-    
-    document.addEventListener('dragleave', function(e) {
-        if (e.target.classList.contains('kanban-tasks')) {
-            e.target.classList.remove('drag-over');
-        }
-    });
-    
-    // Make functions globally available
-    window.selectProject = selectProject;
-    window.clearProjectSelection = clearProjectSelection;
-    window.toggleKanban = toggleKanban;
-    window.filterTasks = filterTasks;
-    window.openTaskModal = openTaskModal;
-    window.closeModal = closeModal;
-    window.saveTask = saveTask;
-    window.refreshData = refreshData;
-    window.generateOverallReport = generateOverallReport;
-    window.closeReportModal = closeReportModal;
-    window.printReport = printReport;
-    window.exportReport = exportReport;
-    window.shareReport = shareReport;
-    window.toggleTaskComplete = toggleTaskComplete;
-    window.deleteTask = deleteTask;
-    window.useQuickCommand = useQuickCommand;
-    window.sendAI = sendAI;
 </script>
 {% endblock %}

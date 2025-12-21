@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Enhanced Database Setup for AI Task Manager with Audit Logging
-Creates all tables, indexes, and inserts sample data
+Enhanced Database Setup for Strict Role-Based AI Task Manager
+Creates all tables with strict role-based access control
 """
 
 import os
@@ -23,7 +23,7 @@ def setup_database():
     try:
         conn = psycopg2.connect(DATABASE_URL, sslmode='require')
         cur = conn.cursor()
-        print("🔧 Setting up database...")
+        print("🔧 Setting up strict role-based database...")
         
         # Create extensions
         cur.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
@@ -31,8 +31,8 @@ def setup_database():
         
         # Drop existing tables in correct order
         tables = [
-            'audit_logs', 'ai_chat_history', 'user_sessions', 'tasks',
-            'project_members', 'projects', 'users', 'tenants'
+            'audit_logs', 'ai_chat_history', 'user_sessions', 'task_comments',
+            'tasks', 'project_members', 'projects', 'users', 'tenants'
         ]
         
         for table in tables:
@@ -58,7 +58,7 @@ def setup_database():
         cur.execute("""
             CREATE TYPE user_role AS ENUM ('super_admin', 'tenant_admin', 'team_lead', 'user');
             CREATE TYPE project_member_role AS ENUM ('owner', 'team_lead', 'member');
-            CREATE TYPE task_status AS ENUM ('pending', 'in_progress', 'completed', 'blocked', 'archived');
+            CREATE TYPE task_status AS ENUM ('pending', 'in_progress', 'completed');
             CREATE TYPE task_priority AS ENUM ('urgent', 'high', 'medium', 'low');
             CREATE TYPE audit_action AS ENUM ('create', 'update', 'delete', 'login', 'logout', 'ai_command');
         """)
@@ -66,13 +66,12 @@ def setup_database():
         # Create tables
         print("📊 Creating tables...")
         
-        # Tenants
+        # Tenants (companies) - only super_admin can access
         cur.execute("""
             CREATE TABLE tenants (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 name VARCHAR(255) NOT NULL,
                 domain VARCHAR(255) UNIQUE,
-                smtp_config JSONB,
                 settings JSONB DEFAULT '{"theme": "light", "timezone": "UTC", "date_format": "YYYY-MM-DD"}',
                 created_at TIMESTAMP DEFAULT NOW(),
                 updated_at TIMESTAMP DEFAULT NOW(),
@@ -80,7 +79,7 @@ def setup_database():
             );
         """)
         
-        # Users with enhanced fields
+        # Users - tenant_admin manages within their tenant
         cur.execute("""
             CREATE TABLE users (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -90,7 +89,6 @@ def setup_database():
                 full_name VARCHAR(255) NOT NULL,
                 role user_role DEFAULT 'user',
                 department VARCHAR(100),
-                avatar_url TEXT,
                 settings JSONB DEFAULT '{"notifications": true, "theme": "auto", "language": "en"}',
                 is_active BOOLEAN DEFAULT TRUE,
                 is_email_verified BOOLEAN DEFAULT FALSE,
@@ -102,7 +100,7 @@ def setup_database():
             );
         """)
         
-        # Projects with more fields
+        # Projects - tenant_admin creates, team_lead manages assigned ones
         cur.execute("""
             CREATE TABLE projects (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -116,13 +114,12 @@ def setup_database():
                 updated_at TIMESTAMP DEFAULT NOW(),
                 start_date DATE,
                 end_date DATE,
-                budget DECIMAL(15,2),
                 is_active BOOLEAN DEFAULT TRUE,
                 tags TEXT[] DEFAULT '{}'
             );
         """)
         
-        # Project Members
+        # Project Members - tenant_admin assigns, team_lead can view their team
         cur.execute("""
             CREATE TABLE project_members (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -130,12 +127,11 @@ def setup_database():
                 user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 project_role project_member_role DEFAULT 'member',
                 joined_at TIMESTAMP DEFAULT NOW(),
-                permissions JSONB DEFAULT '{"create_tasks": true, "edit_tasks": true, "delete_tasks": false}',
                 UNIQUE(project_id, user_id)
             );
         """)
         
-        # Tasks with more fields
+        # Tasks - strict role-based permissions
         cur.execute("""
             CREATE TABLE tasks (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -150,14 +146,11 @@ def setup_database():
                 estimated_hours DECIMAL(5,2),
                 actual_hours DECIMAL(5,2) DEFAULT 0,
                 tags TEXT[] DEFAULT '{}',
-                attachments JSONB DEFAULT '[]',
-                dependencies UUID[] DEFAULT '{}',
                 ai_generated BOOLEAN DEFAULT FALSE,
                 ai_confidence DECIMAL(3,2) DEFAULT 0.0,
                 created_at TIMESTAMP DEFAULT NOW(),
                 updated_at TIMESTAMP DEFAULT NOW(),
-                completed_at TIMESTAMP,
-                archived_at TIMESTAMP
+                completed_at TIMESTAMP
             );
         """)
         
@@ -177,7 +170,7 @@ def setup_database():
             );
         """)
         
-        # AI Chat History with more context - REMOVED INDEXES FROM TABLE CREATION
+        # AI Chat History
         cur.execute("""
             CREATE TABLE ai_chat_history (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -195,7 +188,7 @@ def setup_database():
             );
         """)
         
-        # Audit Logs for RBAC tracking
+        # Audit Logs
         cur.execute("""
             CREATE TABLE audit_logs (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -220,7 +213,6 @@ def setup_database():
                 task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
                 user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 content TEXT NOT NULL,
-                attachments JSONB DEFAULT '[]',
                 is_edited BOOLEAN DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT NOW(),
                 updated_at TIMESTAMP DEFAULT NOW()
@@ -229,17 +221,15 @@ def setup_database():
         
         conn.commit()
         
-        # Create indexes - FIXED: Removed DESC from CREATE INDEX statements
+        # Create indexes
         print("🔍 Creating indexes...")
         indexes = [
             # Users indexes
             "CREATE INDEX idx_users_tenant_role ON users(tenant_id, role, is_active);",
             "CREATE INDEX idx_users_email_tenant ON users(email, tenant_id);",
-            "CREATE INDEX idx_users_department ON users(department) WHERE department IS NOT NULL;",
             
             # Projects indexes
             "CREATE INDEX idx_projects_tenant_status ON projects(tenant_id, status, is_active);",
-            "CREATE INDEX idx_projects_dates ON projects(start_date, end_date) WHERE start_date IS NOT NULL;",
             
             # Project Members indexes
             "CREATE INDEX idx_project_members_user ON project_members(user_id, project_role);",
@@ -248,27 +238,17 @@ def setup_database():
             # Tasks indexes
             "CREATE INDEX idx_tasks_project_status ON tasks(project_id, status, due_date);",
             "CREATE INDEX idx_tasks_assignee_status ON tasks(assignee_id, status);",
-            "CREATE INDEX idx_tasks_due_date ON tasks(due_date) WHERE due_date IS NOT NULL;",
             "CREATE INDEX idx_tasks_created_by ON tasks(created_by, created_at);",
-            "CREATE INDEX idx_tasks_tags ON tasks USING gin(tags);",
             
             # User Sessions indexes
             "CREATE INDEX idx_user_sessions_token ON user_sessions(session_token) WHERE is_active = TRUE;",
-            "CREATE INDEX idx_user_sessions_user_active ON user_sessions(user_id, is_active, expires_at);",
             
-            # AI Chat History indexes - FIXED: Removed DESC
+            # AI Chat History indexes
             "CREATE INDEX idx_ai_chat_user_tenant ON ai_chat_history(user_id, tenant_id);",
-            "CREATE INDEX idx_ai_chat_created ON ai_chat_history(created_at);",
             
-            # Audit Logs indexes - FIXED: Removed DESC
+            # Audit Logs indexes
             "CREATE INDEX idx_audit_tenant ON audit_logs(tenant_id, created_at);",
-            "CREATE INDEX idx_audit_user ON audit_logs(user_id, created_at);",
-            "CREATE INDEX idx_audit_resource ON audit_logs(resource_type, resource_id);",
-            "CREATE INDEX idx_audit_created ON audit_logs(created_at);",
-            
-            # Task Comments indexes - FIXED: Removed DESC
-            "CREATE INDEX idx_task_comments_task ON task_comments(task_id, created_at);",
-            "CREATE INDEX idx_task_comments_user ON task_comments(user_id, created_at);"
+            "CREATE INDEX idx_audit_user ON audit_logs(user_id, created_at);"
         ]
         
         for idx_sql in indexes:
@@ -287,33 +267,33 @@ def setup_database():
         ]
         
         for tenant_id, name, domain in tenants:
-            smtp_config = json.dumps({
-                "host": "smtp.gmail.com",
-                "port": 587,
-                "use_tls": True,
-                "from_email": f"notifications@{domain}",
-                "from_name": name
-            })
-            
             settings = json.dumps({
                 "theme": "light",
                 "timezone": "America/New_York",
-                "date_format": "MM/DD/YYYY",
-                "week_start": "monday",
-                "notifications": True
+                "date_format": "MM/DD/YYYY"
             })
             
             cur.execute("""
-                INSERT INTO tenants (id, name, domain, smtp_config, settings) 
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO tenants (id, name, domain, settings) 
+                VALUES (%s, %s, %s, %s)
                 ON CONFLICT (id) DO NOTHING;
-            """, (tenant_id, name, domain, smtp_config, settings))
+            """, (tenant_id, name, domain, settings))
+        
+        conn.commit()
+        
+        # Create super admin user
+        super_admin_id = '00000000-0000-0000-0000-000000000000'
+        password_hash = bcrypt.hashpw(b'admin123', bcrypt.gensalt()).decode()
+        
+        cur.execute("""
+            INSERT INTO users (id, tenant_id, email, password_hash, full_name, role, is_active, is_email_verified)
+            VALUES (%s, %s, %s, %s, %s, %s, TRUE, TRUE)
+            ON CONFLICT (email, tenant_id) DO NOTHING;
+        """, (super_admin_id, tenants[0][0], 'superadmin@system', password_hash, 'System Administrator', 'super_admin'))
         
         conn.commit()
         
         # Create users for each tenant
-        all_user_ids = []
-        
         for tenant_idx, (tenant_id, tenant_name, _) in enumerate(tenants):
             users = [
                 (f'admin@{tenant_name.lower().replace(" ", "")}.demo', 
@@ -331,22 +311,22 @@ def setup_database():
                 (f'designer@{tenant_name.lower().replace(" ", "")}.demo', 
                  f'Designer {tenant_idx + 1}', 
                  'user',
-                 'Design')
+                 'Design'),
+                (f'tester@{tenant_name.lower().replace(" ", "")}.demo', 
+                 f'Tester {tenant_idx + 1}', 
+                 'user',
+                 'QA')
             ]
             
             user_ids = []
             for email, name, role, department in users:
                 user_id = str(uuid.uuid4())
                 user_ids.append(user_id)
-                all_user_ids.append((user_id, tenant_id))
-                
-                password_hash = bcrypt.hashpw(b'admin123', bcrypt.gensalt()).decode()
                 
                 settings = json.dumps({
                     "notifications": True,
                     "theme": "auto",
-                    "language": "en",
-                    "email_digest": "daily"
+                    "language": "en"
                 })
                 
                 cur.execute("""
@@ -359,14 +339,13 @@ def setup_database():
             
             # Create projects for each tenant
             projects = [
-                ('Product Launch', 'Launch new AI features for Q1', '#4361ee'),
-                ('Marketing Campaign', 'Digital marketing for new product', '#7209b7'),
-                ('Mobile App', 'Develop cross-platform mobile app', '#10b981'),
-                ('Website Redesign', 'Modernize company website', '#f59e0b')
+                ('Product Launch', 'Launch new AI features for Q1', '#4361ee', user_ids[0], user_ids[0:3]),
+                ('Marketing Campaign', 'Digital marketing for new product', '#7209b7', user_ids[0], user_ids[1:4]),
+                ('Mobile App', 'Develop cross-platform mobile app', '#10b981', user_ids[0], user_ids[2:5])
             ]
             
             project_ids = []
-            for i, (name, description, color) in enumerate(projects, 1):
+            for i, (name, description, color, created_by, team_members) in enumerate(projects, 1):
                 project_id = str(uuid.uuid4())
                 project_ids.append(project_id)
                 
@@ -377,61 +356,41 @@ def setup_database():
                     INSERT INTO projects (id, tenant_id, name, description, color, created_by, 
                                          start_date, end_date, tags)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (project_id, tenant_id, name, description, color, user_ids[0], 
+                """, (project_id, tenant_id, name, description, color, created_by, 
                       start_date.date(), end_date.date(), ['active', 'featured']))
-            
-            conn.commit()
-            
-            # Add project members
-            for project_id in project_ids:
-                # Add admin as owner
-                cur.execute("""
-                    INSERT INTO project_members (project_id, user_id, project_role, permissions)
-                    VALUES (%s, %s, 'owner', '{"create_tasks": true, "edit_tasks": true, "delete_tasks": true, "manage_members": true}')
-                """, (project_id, user_ids[0]))
                 
-                # Add team lead
-                cur.execute("""
-                    INSERT INTO project_members (project_id, user_id, project_role, permissions)
-                    VALUES (%s, %s, 'team_lead', '{"create_tasks": true, "edit_tasks": true, "delete_tasks": false, "manage_members": false}')
-                """, (project_id, user_ids[1]))
-                
-                # Add other members
-                for user_id in user_ids[2:]:
+                # Add project members with roles
+                for member_idx, member_id in enumerate(team_members):
+                    role = 'owner' if member_idx == 0 else 'team_lead' if member_idx == 1 else 'member'
                     cur.execute("""
-                        INSERT INTO project_members (project_id, user_id, project_role, permissions)
-                        VALUES (%s, %s, 'member', '{"create_tasks": true, "edit_tasks": true, "delete_tasks": false, "manage_members": false}')
-                    """, (project_id, user_id))
+                        INSERT INTO project_members (project_id, user_id, project_role)
+                        VALUES (%s, %s, %s)
+                    """, (project_id, member_id, role))
             
             conn.commit()
             
-            # Create sample tasks for first project
+            # Create sample tasks with strict role-based assignments
             tasks = [
-                ('Requirements Gathering', 'Gather and document requirements', 'high', 7, 8, 10),
-                ('UI/UX Design', 'Design user interface and experience', 'high', 14, 20, 25),
-                ('Frontend Development', 'Develop React components', 'medium', 21, 40, 45),
-                ('Backend API', 'Create REST API endpoints', 'medium', 28, 30, 35),
-                ('Testing', 'Perform unit and integration tests', 'medium', 35, 15, 20),
-                ('Deployment', 'Deploy to production server', 'urgent', 42, 8, 10),
-                ('Documentation', 'Write user documentation', 'low', 49, 12, 15),
-                ('User Training', 'Conduct user training sessions', 'low', 56, 10, 12)
+                ('Requirements Gathering', 'Gather and document requirements', 'high', 7, 8, 10, user_ids[2]),
+                ('UI/UX Design', 'Design user interface and experience', 'high', 14, 20, 25, user_ids[3]),
+                ('Frontend Development', 'Develop React components', 'medium', 21, 40, 45, user_ids[2]),
+                ('Backend API', 'Create REST API endpoints', 'medium', 28, 30, 35, user_ids[2]),
+                ('Testing', 'Perform unit and integration tests', 'medium', 35, 15, 20, user_ids[4]),
+                ('Deployment', 'Deploy to production server', 'urgent', 42, 8, 10, user_ids[1])
             ]
             
-            statuses = ['pending', 'in_progress', 'completed', 'blocked']
+            statuses = ['pending', 'in_progress', 'completed']
             
-            for i, (title, description, priority, days_offset, est_hours, act_hours) in enumerate(tasks):
+            for i, (title, description, priority, days_offset, est_hours, act_hours, assignee_id) in enumerate(tasks):
                 task_id = str(uuid.uuid4())
                 due_date = datetime.now() + timedelta(days=days_offset)
-                status = statuses[i % 4]
-                assignee_id = user_ids[i % len(user_ids)]
+                status = statuses[i % 3]
                 
                 tags = []
                 if priority == 'urgent':
                     tags.append('urgent')
-                if i % 3 == 0:
+                if i % 2 == 0:
                     tags.append('feature')
-                if i % 4 == 0:
-                    tags.append('bug')
                 
                 cur.execute("""
                     INSERT INTO tasks (id, project_id, title, description, assignee_id, created_by, 
@@ -444,47 +403,38 @@ def setup_database():
                 ))
             
             conn.commit()
-            
-            # Add task comments
-            for i in range(5):
-                comment_id = str(uuid.uuid4())
-                cur.execute("""
-                    INSERT INTO task_comments (id, task_id, user_id, content)
-                    VALUES (%s, %s, %s, %s)
-                """, (comment_id, task_id, user_ids[i % len(user_ids)], 
-                      f"This is sample comment #{i+1} for testing the comment system."))
-            
-            conn.commit()
         
         print("\n" + "="*60)
-        print("✅ DATABASE SETUP COMPLETE!")
+        print("✅ STRICT ROLE-BASED DATABASE SETUP COMPLETE!")
         print("="*60)
         print("\n📋 SAMPLE DATA CREATED:")
-        print(f"   Tenants: {len(tenants)}")
-        print(f"   Users per tenant: 4")
-        print(f"   Projects per tenant: {len(projects)}")
-        print(f"   Tasks per tenant: {len(tasks)}")
-        print(f"   Total users: {len(all_user_ids)}")
-        print(f"   Total projects: {len(tenants) * len(projects)}")
-        print(f"   Total tasks: {len(tenants) * len(tasks)}")
+        print(f"   Companies: {len(tenants)}")
+        print(f"   Super Admin: superadmin@system / admin123")
+        print(f"   Users per company: 5 (1 admin, 1 team lead, 3 users)")
+        print(f"   Projects per company: {len(projects)}")
+        print(f"   Tasks per company: {len(tasks)}")
         
-        print("\n👥 DEMO CREDENTIALS (password: admin123):")
-        print("   TechCorp Admin: admin@techcorpinc.demo")
-        print("   Marketing Agency Admin: admin@marketingagency.demo")
-        print("   Startup XYZ Admin: admin@startupxyz.demo")
-        print("\n   Team Leads: lead@*.demo")
-        print("   Developers: developer@*.demo")
-        print("   Designers: designer@*.demo")
-        
-        print("\n🔐 RBAC STRUCTURE:")
-        print("   Tenant Admin: Full access to their tenant")
-        print("   Team Lead: Manage their teams and projects")
-        print("   User: Regular user with assigned tasks")
+        print("\n👥 STRICT RBAC DEMO CREDENTIALS (password: admin123):")
+        print("   Super Admin: superadmin@system")
+        print("   - Can only view/delete companies")
+        print("\n   Tenant Admin (Company Head): admin@*.demo")
+        print("   - Full company control")
+        print("   - Can create/delete projects")
+        print("   - Can add/promote users")
+        print("   - Can assign/reassign any task")
+        print("\n   Team Lead: lead@*.demo")
+        print("   - Can only see assigned projects")
+        print("   - Can manage tasks in their projects")
+        print("   - Can assign tasks to project team")
+        print("\n   User: developer@*.demo, designer@*.demo, tester@*.demo")
+        print("   - Can only see assigned projects")
+        print("   - Can only create/update/delete own tasks")
+        print("   - Can view own workload only")
         
         print("\n🚀 NEXT STEPS:")
         print("   1. Run: python app.py")
         print("   2. Visit: http://localhost:5000")
-        print("   3. Login with demo credentials")
+        print("   3. Login with appropriate role credentials")
         print("="*60)
         
         cur.close()
