@@ -1,0 +1,74 @@
+2025-12-21 19:30:55,552 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:30:55,569 - werkzeug - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://10.0.0.58:5000
+2025-12-21 19:30:55,569 - werkzeug - INFO - [33mPress CTRL+C to quit[0m
+2025-12-21 19:30:55,570 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:30:55,998 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:30:56,013 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:30:56,014 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:30:59,567 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:30:59] "[32mGET / HTTP/1.1[0m" 302 -
+2025-12-21 19:30:59,989 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:30:59] "GET /login HTTP/1.1" 200 -
+2025-12-21 19:31:09,724 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:09] "[32mPOST /login HTTP/1.1[0m" 302 -
+2025-12-21 19:31:11,901 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:11] "GET /dashboard HTTP/1.1" 200 -
+2025-12-21 19:31:17,281 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:17] "[35m[1mGET /api/dashboard/stats HTTP/1.1[0m" 500 -
+2025-12-21 19:31:17,496 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:17] "GET /api/tasks HTTP/1.1" 200 -
+2025-12-21 19:31:17,500 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:17] "GET /api/projects HTTP/1.1" 200 -
+2025-12-21 19:31:24,235 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:24] "GET /api/tasks?project_id=16d2f634-18c3-41fa-a113-08a60a0e61be HTTP/1.1" 200 -
+2025-12-21 19:31:53,039 - httpx - INFO - HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2025-12-21 19:31:53,054 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:31:53] "POST /api/ai/command HTTP/1.1" 200 -
+2025-12-21 19:32:30,877 - httpx - INFO - HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+2025-12-21 19:32:30,879 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:32:30] "POST /api/ai/command HTTP/1.1" 200 -
+2025-12-21 19:33:18,858 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:18] "[32mGET /logout HTTP/1.1[0m" 302 -
+2025-12-21 19:33:19,258 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:19] "GET /login HTTP/1.1" 200 -
+2025-12-21 19:33:48,605 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:48] "[32mPOST /login HTTP/1.1[0m" 302 -
+2025-12-21 19:33:51,834 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:51] "GET /dashboard HTTP/1.1" 200 -
+2025-12-21 19:33:57,696 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:57] "GET /api/tasks HTTP/1.1" 200 -
+2025-12-21 19:33:57,762 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:57] "GET /api/dashboard/stats HTTP/1.1" 200 -
+2025-12-21 19:33:58,288 - werkzeug - INFO - 127.0.0.1 - - [21/Dec/2025 19:33:58] "GET /api/projects HTTP/1.1" 200 -
+2025-12-21 19:39:51,945 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:39:52,028 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:39:52,444 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:39:52,459 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:39:52,460 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:43:40,385 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:43:40,434 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:43:40,830 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:43:40,846 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:43:40,847 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:43:44,158 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:43:44,206 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:43:44,604 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:43:44,618 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:43:44,618 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:00,834 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:00,879 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:01,278 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:45:01,294 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:01,294 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:02,462 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:02,511 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:02,896 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:45:02,912 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:02,912 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:08,269 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:08,316 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:08,691 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:45:08,706 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:08,706 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:10,953 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:11,001 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:11,432 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:45:11,446 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:11,446 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:13,663 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:13,717 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:14,131 - __main__ - INFO - ✅ Groq AI client initialized successfully
+2025-12-21 19:45:15,704 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:15,705 - werkzeug - INFO -  * Debugger PIN: 140-236-381
+2025-12-21 19:45:17,928 - werkzeug - INFO -  * Detected change in '/workspaces/Multi-Tenant-Task-Tracker/app.py', reloading
+2025-12-21 19:45:17,978 - werkzeug - INFO -  * Restarting with stat
+2025-12-21 19:45:18,372 - __main__ - INFO - ✅ Groq AI client initialized
+2025-12-21 19:45:18,386 - werkzeug - WARNING -  * Debugger is active!
+2025-12-21 19:45:18,386 - werkzeug - INFO -  * Debugger PIN: 140-236-381

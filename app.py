@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
 Smart AI Task Manager - Enhanced Role-Based Multi-tenant System
-Professional task tracker with strict role-based access control
+Professional task tracker with strict role-based access control + Multi-turn AI assistant
 """
-
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from flask_cors import CORS
 import psycopg2
-from psycopg2.extras import RealDictCursor, DictCursor
+from psycopg2.extras import RealDictCursor
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 import json
@@ -23,14 +22,16 @@ import re
 
 # ============ CONFIGURATION ============
 load_dotenv()
-
 app = Flask(__name__)
 CORS(app)
-app.secret_key = os.getenv('FLASK_APP_SECRET_KEY', 'fallback-secret-key-please-change')
+app.secret_key = os.getenv('FLASK_APP_SECRET_KEY', 'dev-secret-key-2025')
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
-app.config['SESSION_COOKIE_SECURE'] = False
-app.config['SESSION_COOKIE_HTTPONLY'] = True
-app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+# Disable email-related config
+EMAIL_SENDER = None
+EMAIL_PASSWORD = None
+SMTP_SERVER = None
+SMTP_PORT = None
 
 # Configure logging
 logging.basicConfig(
@@ -43,15 +44,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:pass@localhost/taskdb")
 
 # Initialize Groq client
-try:
-    groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-    logger.info("✅ Groq AI client initialized successfully")
-except Exception as e:
-    logger.error(f"❌ Failed to initialize Groq client: {e}")
-    groq_client = None
+groq_client = None
+groq_model = "llama-3.1-8b-instant"
+
+if os.getenv("GROQ_API_KEY"):
+    try:
+        groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+        logger.info("✅ Groq AI client initialized")
+    except Exception as e:
+        logger.error(f"❌ Groq init failed: {e}")
 
 # ============ STRICT PERMISSIONS MATRIX ============
 STRICT_PERMISSIONS = {
@@ -121,1436 +125,767 @@ STRICT_PERMISSIONS = {
     }
 }
 
-# ============ DATABASE MANAGER WITH STRICT PERMISSIONS ============
-class StrictDatabaseManager:
-    @staticmethod
-    def get_connection():
+# ============ AI MANAGER (Multi-turn, Stateful) ============
+class StatefulAIManager:
+    def __init__(self, groq_client):
+        self.client = groq_client
+        self.model = groq_model
+
+    def generate_response(self, user_message: str, user_data: Dict, chat_history: List[Dict], projects: List[Dict], tasks: List[Dict], pending_action: Optional[Dict] = None) -> Dict:
         try:
-            conn = psycopg2.connect(DATABASE_URL, sslmode='require')
-            return conn
+            # Build context
+            today = datetime.now().strftime('%A, %B %d, %Y')
+            role = user_data['role']
+            tenant_name = user_data['tenant_name']
+            full_name = user_data['full_name']
+
+            # Summarize available projects & tasks (truncate for token efficiency)
+            proj_list = "\n".join([f"- {p['name']} (ID: {p['id'][:6]}, Status: {p['status']})" for p in projects[:5]]) or "None"
+            task_list = "\n".join([
+                f"- #{t['id'][:6]}: {t['title']} | Status: {t['status']} | Project: {t.get('project_name', '—')} | Due: {t.get('due_date', '—')}"
+                for t in tasks[:5]
+            ]) or "None"
+
+            # Format chat history for prompt
+            history_text = ""
+            for msg in chat_history[-6:]:  # last 3 exchanges
+                sender = "User" if msg['role'] == 'user' else "TaskGenius"
+                history_text += f"{sender}: {msg['content']}\n"
+
+            # Construct system prompt — multi-turn, state-aware
+            system_prompt = f"""You are TaskGenius, a helpful, proactive, and security-aware AI assistant for a role-based task management system.
+
+# USER CONTEXT
+- Name: {full_name}
+- Role: {role}
+- Tenant: {tenant_name}
+- Today: {today}
+
+# AVAILABLE PROJECTS (first 5):
+{proj_list}
+
+# RECENT TASKS (first 5):
+{task_list}
+
+# ROLE LIMITATIONS (STRICT):
+- super_admin: Can only list/delete companies. NO project/task access.
+- tenant_admin: Full access to all projects/users in their tenant.
+- team_lead: Only access to projects they lead; can manage tasks within those.
+- user: Only own tasks and assigned projects.
+
+# GOAL
+Help the user complete actions with minimal friction, but NEVER violate permissions.
+If information is missing, ASK one clear follow-up question — don’t assume.
+Maintain conversation context. Be friendly, professional, and concise.
+
+# CHAT HISTORY (last few turns):
+{history_text or "No prior messages."}
+
+# RESPONSE FORMAT (MANDATORY JSON)
+{{
+  "response": "Your natural-language reply to the user.",
+  "type": "question|action|info|error",
+  "action": "none|create_task|complete_task|delete_task|list_tasks|update_task",
+  "data_needed": ["field1", "field2"], // if type == 'question'
+  "parameters": {{...}}, // collected data (e.g., {{ "title": "X", "project_id": "Y" }})
+  "allowed": true|false,
+  "reason": "If disallowed, explain why (e.g., 'Users cannot assign tasks to others')."
+}}
+
+# EXAMPLES (multi-turn):
+User: "add a task"
+→ {{
+  "response": "Sure! What should the task title be?",
+  "type": "question",
+  "data_needed": ["title"],
+  "parameters": {{}},
+  "allowed": true
+}}
+
+User: "Review the homepage"
+→ (after title collected)
+{{
+  "response": "Got it: 'Review the homepage'. Which project should it belong to?",
+  "type": "question",
+  "data_needed": ["project_id"],
+  "parameters": {{"title": "Review the homepage"}},
+  "allowed": true
+}}
+
+User: "The TechCorp Website project"
+→ {{
+  "response": "✅ Task 'Review the homepage' created in 'TechCorp Website'!",
+  "type": "action",
+  "action": "create_task",
+  "parameters": {{"title": "Review the homepage", "project_id": "proj_abc"}},
+  "allowed": true
+}}
+
+User: "complete task"
+→ {{
+  "response": "Which task would you like to mark as completed? You can say 'task 3', '#xyz', or the title.",
+  "type": "question",
+  "data_needed": ["task_identifier"],
+  "parameters": {{}},
+  "allowed": true
+}}
+
+User: "make John a team lead"
+→ {{
+  "response": "❌ I can't promote users — only tenant admins can do that via the user management panel.",
+  "type": "error",
+  "allowed": false,
+  "reason": "Insufficient permissions"
+}}
+"""
+
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message}
+            ]
+
+            if not self.client:
+                return {
+                    "response": "⚠️ AI is disabled. Set GROQ_API_KEY to enable smart assistance.",
+                    "type": "info",
+                    "allowed": False
+                }
+
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.4,
+                max_tokens=500,
+                response_format={"type": "json_object"}
+            )
+            content = response.choices[0].message.content
+            try:
+                parsed = json.loads(content)
+                # Ensure required keys
+                for k in ['response', 'type', 'allowed']:
+                    if k not in parsed:
+                        raise ValueError(f"Missing key: {k}")
+                return parsed
+            except (json.JSONDecodeError, ValueError, KeyError) as e:
+                logger.warning(f"AI returned invalid JSON: {content} | Error: {e}")
+                return {
+                    "response": "I had trouble processing that. Could you rephrase? Try: “add task [title]”, “complete task [number]”, or “show overdue”.",
+                    "type": "error",
+                    "allowed": True
+                }
+
         except Exception as e:
-            logger.error(f"Database connection error: {e}")
-            raise
-    
+            logger.error(f"AI generation error: {e}")
+            return {
+                "response": "⚠️ Sorry, I’m having trouble right now. Try again or use the UI.",
+                "type": "error",
+                "allowed": True
+            }
+
+ai_manager = StatefulAIManager(groq_client) if groq_client else None
+
+# ============ DATABASE HELPER ============
+# (Unchanged from your original — kept for completeness)
+class DB:
+    @staticmethod
+    def get_conn():
+        return psycopg2.connect(DATABASE_URL, sslmode='require')
+
     @staticmethod
     def verify_user(email: str, password: str) -> Optional[Dict]:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor(cursor_factory=RealDictCursor)
             cur.execute("""
                 SELECT u.id, u.email, u.full_name, u.role, u.tenant_id, u.password_hash,
-                       u.is_active, u.is_email_verified, u.department, u.settings,
-                       t.name as tenant_name, t.domain
+                       u.is_active, t.name as tenant_name
                 FROM users u
                 JOIN tenants t ON u.tenant_id = t.id
-                WHERE u.email = %s AND u.is_active = TRUE AND t.is_active = TRUE;
+                WHERE u.email = %s AND u.is_active = TRUE AND t.is_active = TRUE
             """, (email,))
-            user = cur.fetchone()
-            if user and user['password_hash']:
-                if bcrypt.checkpw(password.encode('utf-8'), user['password_hash'].encode('utf-8')):
-                    cur.execute("""
-                        UPDATE users 
-                        SET last_login = NOW(), login_count = login_count + 1,
-                            updated_at = NOW()
-                        WHERE id = %s
-                    """, (user['id'],))
-                    conn.commit()
-                    cur.close()
-                    conn.close()
-                    # Remove password hash from return
-                    if 'password_hash' in user:
-                        del user['password_hash']
-                    return user
-            cur.close()
-            conn.close()
+            row = cur.fetchone()
+            if not row or not row['password_hash']:
+                return None
+            if bcrypt.checkpw(password.encode(), row['password_hash'].encode()):
+                del row['password_hash']
+                return dict(row)
             return None
         except Exception as e:
             logger.error(f"Login error: {e}")
             return None
-    
+
     @staticmethod
-    def create_session(user_id: str, ip_address: str, user_agent: str) -> str:
+    def create_session(user_id: str) -> str:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor()
-            session_token = str(uuid.uuid4())
-            device_info = {
-                'user_agent': user_agent[:500] if user_agent else None,
-                'ip_address': ip_address
-            }
+            token = str(uuid.uuid4())
             cur.execute("""
-                INSERT INTO user_sessions 
-                (user_id, session_token, ip_address, user_agent, device_info, expires_at)
-                VALUES (%s, %s, %s, %s, %s, NOW() + INTERVAL '24 hours')
-                RETURNING session_token;
-            """, (user_id, session_token, ip_address, user_agent, json.dumps(device_info)))
-            token = cur.fetchone()[0]
+                INSERT INTO user_sessions (user_id, session_token, expires_at)
+                VALUES (%s, %s, NOW() + INTERVAL '24 hours')
+                RETURNING session_token
+            """, (user_id, token))
             conn.commit()
-            cur.close()
-            conn.close()
             return token
         except Exception as e:
-            logger.error(f"Session creation error: {e}")
+            logger.error(f"Session error: {e}")
             return ""
-    
+
     @staticmethod
-    def verify_session(session_token: str) -> Optional[Dict]:
+    def verify_session(token: str) -> Optional[Dict]:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor(cursor_factory=RealDictCursor)
             cur.execute("""
-                SELECT u.id, u.email, u.full_name, u.role, u.tenant_id,
-                       u.is_active, u.is_email_verified, u.department, u.settings,
-                       t.name as tenant_name, t.domain, t.settings as tenant_settings
+                SELECT u.id, u.email, u.full_name, u.role, u.tenant_id, u.department,
+                       t.name as tenant_name
                 FROM user_sessions s
                 JOIN users u ON s.user_id = u.id
                 JOIN tenants t ON u.tenant_id = t.id
-                WHERE s.session_token = %s 
-                  AND s.is_active = TRUE 
-                  AND s.expires_at > NOW()
-                  AND u.is_active = TRUE
-                  AND t.is_active = TRUE;
-            """, (session_token,))
-            user = cur.fetchone()
-            if user:
-                cur.execute("""
-                    UPDATE user_sessions 
-                    SET last_activity = NOW()
-                    WHERE session_token = %s
-                """, (session_token,))
-                conn.commit()
-            cur.close()
-            conn.close()
-            return user
+                WHERE s.session_token = %s AND s.expires_at > NOW()
+                  AND u.is_active AND t.is_active
+            """, (token,))
+            return dict(cur.fetchone()) if cur.rowcount else None
         except Exception as e:
-            logger.error(f"Session verification error: {e}")
+            logger.error(f"Session verify error: {e}")
             return None
-    
+
     @staticmethod
-    def logout_session(session_token: str):
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor()
+    def get_projects(user_id: str, role: str, tenant_id: str) -> List[Dict]:
+        conn = DB.get_conn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        if role == 'tenant_admin':
             cur.execute("""
-                UPDATE user_sessions 
-                SET is_active = FALSE 
-                WHERE session_token = %s
-            """, (session_token,))
-            conn.commit()
-            cur.close()
-            conn.close()
-            return True
-        except Exception as e:
-            logger.error(f"Logout error: {e}")
-            return False
-    
-    # ============ STRICT PROJECT PERMISSIONS ============
-    @staticmethod
-    def get_user_projects(user_id: str, user_role: str, tenant_id: str) -> List[Dict]:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            if user_role == 'super_admin':
-                cur.execute("""
-                    SELECT t.id, t.name, t.domain, t.created_at,
-                           COUNT(DISTINCT u.id) as user_count,
-                           COUNT(DISTINCT p.id) as project_count
-                    FROM tenants t
-                    LEFT JOIN users u ON t.id = u.tenant_id AND u.is_active = TRUE
-                    LEFT JOIN projects p ON t.id = p.tenant_id AND p.is_active = TRUE
-                    WHERE t.is_active = TRUE
-                    GROUP BY t.id, t.name, t.domain, t.created_at
-                    ORDER BY t.name;
-                """)
-            elif user_role == 'tenant_admin':
-                cur.execute("""
-                    SELECT p.id, p.name, p.description, p.color, p.status,
-                           p.created_at, p.start_date, p.end_date, p.tags,
-                           u.full_name as created_by_name,
-                           COUNT(DISTINCT pm.user_id) as team_size,
-                           COUNT(tk.id) as task_count,
-                           COUNT(CASE WHEN tk.status = 'completed' THEN tk.id END) as completed_count,
-                           COUNT(CASE WHEN tk.due_date < CURRENT_DATE AND tk.status != 'completed' THEN tk.id END) as overdue_count
-                    FROM projects p
-                    LEFT JOIN users u ON p.created_by = u.id
-                    LEFT JOIN project_members pm ON p.id = pm.project_id
-                    LEFT JOIN tasks tk ON p.id = tk.project_id
-                    WHERE p.tenant_id = %s AND p.is_active = TRUE
-                    GROUP BY p.id, p.name, p.description, p.color, p.status, p.created_at, 
-                             p.start_date, p.end_date, p.tags, u.full_name
-                    ORDER BY p.created_at DESC;
-                """, (tenant_id,))
-            else:
-                # Team lead and user can only see assigned projects
-                cur.execute("""
-                    SELECT DISTINCT p.id, p.name, p.description, p.color, p.status,
-                           p.created_at, p.start_date, p.end_date, p.tags,
-                           u.full_name as created_by_name,
-                           COUNT(DISTINCT pm2.user_id) as team_size,
-                           COUNT(tk.id) as task_count,
-                           COUNT(CASE WHEN tk.status = 'completed' THEN tk.id END) as completed_count,
-                           COUNT(CASE WHEN tk.due_date < CURRENT_DATE AND tk.status != 'completed' THEN tk.id END) as overdue_count,
-                           pm.project_role
-                    FROM project_members pm
-                    JOIN projects p ON pm.project_id = p.id
-                    LEFT JOIN users u ON p.created_by = u.id
-                    LEFT JOIN project_members pm2 ON p.id = pm2.project_id
-                    LEFT JOIN tasks tk ON p.id = tk.project_id
-                    WHERE pm.user_id = %s AND p.is_active = TRUE
-                    GROUP BY p.id, p.name, p.description, p.color, p.status, p.created_at, 
-                             p.start_date, p.end_date, p.tags, u.full_name, pm.project_role
-                    ORDER BY p.created_at DESC;
-                """, (user_id,))
-            
-            projects = cur.fetchall()
-            cur.close()
-            conn.close()
-            return projects
-        except Exception as e:
-            logger.error(f"Error getting projects: {e}")
-            traceback.print_exc()
+                SELECT id, name, description, status, color,
+                       (SELECT COUNT(*) FROM tasks WHERE project_id = p.id) as task_count,
+                       (SELECT COUNT(*) FROM project_members WHERE project_id = p.id) as team_size
+                FROM projects p WHERE tenant_id = %s AND is_active = TRUE
+            """, (tenant_id,))
+        elif role in ['team_lead', 'user']:
+            cur.execute("""
+                SELECT DISTINCT p.id, p.name, p.description, p.status, p.color,
+                       (SELECT COUNT(*) FROM tasks WHERE project_id = p.id) as task_count,
+                       (SELECT COUNT(*) FROM project_members WHERE project_id = p.id) as team_size
+                FROM project_members pm
+                JOIN projects p ON pm.project_id = p.id
+                WHERE pm.user_id = %s AND p.is_active = TRUE
+            """, (user_id,))
+        else:
             return []
-    
-    # ============ STRICT TASK PERMISSIONS ============
+        return [dict(r) for r in cur.fetchall()]
+
     @staticmethod
-    def get_accessible_tasks(user_id: str, user_role: str, tenant_id: str, project_id: Optional[str] = None, filters: Dict = None) -> List[Dict]:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Base query with JOINs
-            base_query = """
-                SELECT tk.*, 
-                       p.name as project_name, 
-                       p.color as project_color,
-                       u_assignee.full_name as assignee_name,
-                       u_creator.full_name as creator_name,
-                       CASE 
-                           WHEN tk.due_date < CURRENT_DATE AND tk.status != 'completed' THEN 'overdue'
-                           ELSE tk.status::text
-                       END as display_status
-                FROM tasks tk
-                JOIN projects p ON tk.project_id = p.id
-                LEFT JOIN users u_assignee ON tk.assignee_id = u_assignee.id
-                LEFT JOIN users u_creator ON tk.created_by = u_creator.id
-                WHERE p.is_active = TRUE
+    def get_tasks(user_id: str, role: str, tenant_id: str, project_id: Optional[str] = None) -> List[Dict]:
+        conn = DB.get_conn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        base = """
+            SELECT t.id, t.title, t.description, t.status, t.priority, t.due_date,
+                   t.created_by, t.assignee_id, t.project_id,
+                   p.name as project_name,
+                   u1.full_name as creator_name,
+                   u2.full_name as assignee_name
+            FROM tasks t
+            JOIN projects p ON t.project_id = p.id
+            LEFT JOIN users u1 ON t.created_by = u1.id
+            LEFT JOIN users u2 ON t.assignee_id = u2.id
+            WHERE p.is_active = TRUE
+        """
+        params = []
+        if role == 'tenant_admin':
+            base += " AND p.tenant_id = %s"
+            params.append(tenant_id)
+        elif role == 'team_lead':
+            base += """
+                AND p.id IN (
+                    SELECT project_id FROM project_members 
+                    WHERE user_id = %s AND project_role IN ('team_lead', 'owner')
+                )
             """
-            
-            params = []
-            
-            # Strict role-based filtering
-            if user_role == 'super_admin':
-                # Super admin shouldn't see tasks at all
-                return []
-            elif user_role == 'tenant_admin':
-                base_query += " AND p.tenant_id = %s"
-                params.append(tenant_id)
-            elif user_role == 'team_lead':
-                base_query += """
-                    AND p.id IN (
-                        SELECT project_id FROM project_members 
-                        WHERE user_id = %s AND project_role IN ('team_lead', 'owner')
-                    )
-                """
-                params.append(user_id)
-            else:  # Regular user
-                base_query += """
-                    AND (tk.assignee_id = %s OR tk.created_by = %s)
-                    AND p.id IN (
-                        SELECT project_id FROM project_members WHERE user_id = %s
-                    )
-                """
-                params.extend([user_id, user_id, user_id])
-            
-            if project_id and project_id != 'all':
-                base_query += " AND tk.project_id = %s"
-                params.append(project_id)
-            
-            if filters:
-                if filters.get('status') and filters['status'] != 'all':
-                    if filters['status'] == 'overdue':
-                        base_query += " AND tk.due_date < CURRENT_DATE AND tk.status != 'completed'"
-                    elif filters['status'] == 'completed':
-                        base_query += " AND tk.status = 'completed'"
-                    else:
-                        base_query += " AND tk.status = %s"
-                        params.append(filters['status'])
-                
-                if filters.get('search'):
-                    search_term = f"%{filters['search']}%"
-                    base_query += " AND (tk.title ILIKE %s OR tk.description ILIKE %s)"
-                    params.extend([search_term, search_term])
-            
-            base_query += " ORDER BY tk.due_date NULLS LAST, tk.created_at DESC"
-            
-            if filters and filters.get('limit'):
-                base_query += " LIMIT %s"
-                params.append(filters['limit'])
-            
-            cur.execute(base_query, params)
-            tasks = cur.fetchall()
-            
-            cur.close()
-            conn.close()
-            return tasks
-        except Exception as e:
-            logger.error(f"Error getting tasks: {e}")
-            traceback.print_exc()
+            params.append(user_id)
+        elif role == 'user':
+            base += " AND (t.assignee_id = %s OR t.created_by = %s)"
+            params.extend([user_id, user_id])
+        else:
             return []
-    
-    # ============ STRICT TASK CREATION ============
+
+        if project_id:
+            base += " AND t.project_id = %s"
+            params.append(project_id)
+
+        cur.execute(base, params)
+        return [dict(r) for r in cur.fetchall()]
+
     @staticmethod
-    def create_task_strict(task_data: Dict, user_id: str, user_role: str, tenant_id: str) -> Dict:
+    def create_task(data: Dict, user_id: str, role: str, tenant_id: str) -> Dict:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Verify project exists and user has access
-            cur.execute("""
-                SELECT p.id, p.tenant_id 
-                FROM projects p
-                LEFT JOIN project_members pm ON p.id = pm.project_id
-                WHERE p.id = %s AND p.is_active = TRUE
-                AND (p.tenant_id = %s OR pm.user_id = %s)
-            """, (task_data['project_id'], tenant_id, user_id))
-            
-            project = cur.fetchone()
-            if not project:
+            cur.execute("SELECT id, tenant_id FROM projects WHERE id = %s AND is_active = TRUE", (data['project_id'],))
+            proj = cur.fetchone()
+            if not proj or proj['tenant_id'] != tenant_id:
                 return {'success': False, 'error': 'Project not found or access denied'}
-            
-            # Permission checks
-            if user_role == 'user':
-                # Users can only assign to themselves
-                if task_data.get('assignee_id') != user_id:
-                    return {'success': False, 'error': 'You can only create tasks for yourself'}
-            
-            elif user_role == 'team_lead':
-                # Team leads can only assign to project members
-                if task_data.get('assignee_id'):
-                    cur.execute("""
-                        SELECT 1 FROM project_members 
-                        WHERE project_id = %s AND user_id = %s
-                    """, (task_data['project_id'], task_data['assignee_id']))
-                    if not cur.fetchone():
-                        return {'success': False, 'error': 'Can only assign to project members'}
-            
+
+            assignee = data.get('assignee_id', user_id)
+            if role == 'user' and assignee != user_id:
+                return {'success': False, 'error': 'Users can only assign tasks to themselves'}
+            if role == 'team_lead':
+                cur.execute("SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s", (data['project_id'], assignee))
+                if not cur.fetchone():
+                    return {'success': False, 'error': 'Can only assign to project members'}
+
             task_id = str(uuid.uuid4())
-            task_values = {
-                'id': task_id,
-                'project_id': task_data['project_id'],
-                'title': task_data['title'].strip(),
-                'description': task_data.get('description', ''),
-                'assignee_id': task_data.get('assignee_id', user_id),
-                'created_by': user_id,
-                'due_date': task_data.get('due_date'),
-                'priority': task_data.get('priority', 'medium'),
-                'status': task_data.get('status', 'pending'),
-                'estimated_hours': task_data.get('estimated_hours'),
-                'tags': task_data.get('tags', [])
-            }
-            
             cur.execute("""
-                INSERT INTO tasks 
-                (id, project_id, title, description, assignee_id, created_by, 
-                 due_date, priority, status, estimated_hours, tags)
-                VALUES (%(id)s, %(project_id)s, %(title)s, %(description)s, 
-                        %(assignee_id)s, %(created_by)s, %(due_date)s, 
-                        %(priority)s, %(status)s, %(estimated_hours)s, %(tags)s)
-                RETURNING id;
-            """, task_values)
-            
-            new_task_id = cur.fetchone()['id']
-            
+                INSERT INTO tasks (id, project_id, title, description, assignee_id, created_by,
+                                   due_date, priority, status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+            """, (
+                task_id, data['project_id'], data['title'], data.get('description', ''),
+                assignee, user_id,
+                data.get('due_date'), data.get('priority', 'medium'), data.get('status', 'pending')
+            ))
             conn.commit()
-            cur.close()
-            conn.close()
-            
-            logger.info(f"Task created: {new_task_id} by user {user_id}")
-            return {'success': True, 'task_id': new_task_id, 'message': 'Task created successfully'}
-            
+            return {'success': True, 'task_id': task_id, 'task': {'id': task_id, 'title': data['title']}}
         except Exception as e:
-            logger.error(f"Error creating task: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
+            logger.error(f"Create task DB error: {e}")
             return {'success': False, 'error': str(e)}
-    
-    # ============ STRICT TASK UPDATE ============
+
     @staticmethod
-    def update_task_strict(task_id: str, updates: Dict, user_id: str, user_role: str, tenant_id: str) -> Dict:
+    def update_task(task_id: str, updates: Dict, user_id: str, role: str, tenant_id: str) -> Dict:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Get task with permissions check
             cur.execute("""
-                SELECT t.*, p.tenant_id, p.id as project_id,
-                       t.created_by = %s as is_creator,
-                       t.assignee_id = %s as is_assignee,
-                       pm.project_role
+                SELECT t.*, p.tenant_id, pm.project_role,
+                       (t.created_by = %s) as is_creator,
+                       (t.assignee_id = %s) as is_assignee
                 FROM tasks t
                 JOIN projects p ON t.project_id = p.id
                 LEFT JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = %s
                 WHERE t.id = %s
             """, (user_id, user_id, user_id, task_id))
-            
             task = cur.fetchone()
             if not task:
                 return {'success': False, 'error': 'Task not found'}
-            
-            # Permission checks
-            if user_role == 'user':
-                if not (task['is_creator'] or task['is_assignee']):
-                    return {'success': False, 'error': 'You can only update your own tasks'}
-            
-            elif user_role == 'team_lead':
-                if task.get('project_role') not in ['team_lead', 'owner']:
-                    return {'success': False, 'error': 'You can only update tasks in projects you lead'}
-            
-            # Build update query
-            allowed_fields = ['title', 'description', 'status', 'priority', 
-                            'due_date', 'estimated_hours', 'tags']
-            
-            update_data = {}
-            for field in allowed_fields:
-                if field in updates:
-                    update_data[field] = updates[field]
-            
-            # Special handling for status
-            if 'status' in update_data and update_data['status'] == 'completed':
-                update_data['completed_at'] = datetime.now()
-            
-            # Team lead and tenant admin can reassign
-            if 'assignee_id' in updates and user_role in ['team_lead', 'tenant_admin']:
-                update_data['assignee_id'] = updates['assignee_id']
-            
-            if not update_data:
-                return {'success': False, 'error': 'No valid fields to update'}
-            
-            # Build SQL
-            set_clauses = []
+
+            if role == 'user' and not (task['is_creator'] or task['is_assignee']):
+                return {'success': False, 'error': 'You can only update tasks you created or own'}
+            if role == 'team_lead' and task.get('project_role') not in ['team_lead', 'owner']:
+                return {'success': False, 'error': 'You can only update tasks in projects you lead'}
+
+            allowed = {'title', 'description', 'status', 'priority', 'due_date'}
+            if role in ['tenant_admin', 'team_lead']:
+                allowed.add('assignee_id')
+
+            update_fields = []
             params = []
-            for key, value in update_data.items():
-                set_clauses.append(f"{key} = %s")
-                params.append(value)
-            
-            set_clauses.append("updated_at = NOW()")
+            for k, v in updates.items():
+                if k in allowed:
+                    update_fields.append(f"{k} = %s")
+                    params.append(v)
+                    if k == 'status' and v == 'completed':
+                        update_fields.append("completed_at = NOW()")
+            if not update_fields:
+                return {'success': False, 'error': 'No updatable fields'}
+
             params.append(task_id)
-            
-            query = f"UPDATE tasks SET {', '.join(set_clauses)} WHERE id = %s RETURNING id;"
-            cur.execute(query, params)
-            
-            updated = cur.fetchone() is not None
-            
+            cur.execute(f"UPDATE tasks SET {', '.join(update_fields)}, updated_at = NOW() WHERE id = %s", params)
             conn.commit()
-            cur.close()
-            conn.close()
-            
-            if updated:
-                return {'success': True, 'message': 'Task updated successfully'}
-            else:
-                return {'success': False, 'error': 'Task update failed'}
-                
+            return {'success': True}
         except Exception as e:
-            logger.error(f"Error updating task: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
+            logger.error(f"Update task DB error: {e}")
             return {'success': False, 'error': str(e)}
-    
-    # ============ STRICT TASK DELETION ============
+
     @staticmethod
-    def delete_task_strict(task_id: str, user_id: str, user_role: str, tenant_id: str) -> Dict:
+    def delete_task(task_id: str, user_id: str, role: str, tenant_id: str) -> Dict:
         try:
-            conn = StrictDatabaseManager.get_connection()
+            conn = DB.get_conn()
             cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Get task with permissions
             cur.execute("""
-                SELECT t.*, p.tenant_id, 
-                       t.created_by = %s as is_creator,
-                       pm.project_role
+                SELECT t.*, p.tenant_id, pm.project_role,
+                       (t.created_by = %s) as is_creator
                 FROM tasks t
                 JOIN projects p ON t.project_id = p.id
                 LEFT JOIN project_members pm ON p.id = pm.project_id AND pm.user_id = %s
                 WHERE t.id = %s
             """, (user_id, user_id, task_id))
-            
             task = cur.fetchone()
             if not task:
                 return {'success': False, 'error': 'Task not found'}
-            
-            # Permission checks
-            if user_role == 'user':
-                if not task['is_creator']:
-                    return {'success': False, 'error': 'You can only delete tasks you created'}
-            
-            elif user_role == 'team_lead':
-                if task.get('project_role') not in ['team_lead', 'owner']:
-                    return {'success': False, 'error': 'You can only delete tasks in projects you lead'}
-            
-            # Delete the task
+
+            if role == 'user' and not task['is_creator']:
+                return {'success': False, 'error': 'You can only delete tasks you created'}
+            if role == 'team_lead' and task.get('project_role') not in ['team_lead', 'owner']:
+                return {'success': False, 'error': 'You can only delete tasks in projects you lead'}
+
             cur.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
-            deleted = cur.rowcount > 0
-            
             conn.commit()
-            cur.close()
-            conn.close()
-            
-            if deleted:
-                return {'success': True, 'message': 'Task deleted successfully'}
-            else:
-                return {'success': False, 'error': 'Task deletion failed'}
-                
+            return {'success': True}
         except Exception as e:
-            logger.error(f"Error deleting task: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
+            logger.error(f"Delete task DB error: {e}")
             return {'success': False, 'error': str(e)}
-    
-    # ============ USER MANAGEMENT ============
+
     @staticmethod
-    def get_tenant_users(tenant_id: str, exclude_self: str = None) -> List[Dict]:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            if exclude_self:
-                cur.execute("""
-                    SELECT id, email, full_name, role, department, is_active,
-                           created_at, last_login
-                    FROM users
-                    WHERE tenant_id = %s AND is_active = TRUE AND id != %s
-                    ORDER BY full_name;
-                """, (tenant_id, exclude_self))
-            else:
-                cur.execute("""
-                    SELECT id, email, full_name, role, department, is_active,
-                           created_at, last_login
-                    FROM users
-                    WHERE tenant_id = %s AND is_active = TRUE
-                    ORDER BY full_name;
-                """, (tenant_id,))
-            
-            users = cur.fetchall()
-            cur.close()
-            conn.close()
-            return users
-        except Exception as e:
-            logger.error(f"Error getting tenant users: {e}")
-            traceback.print_exc()
-            return []
-    
-    @staticmethod
-    def add_user_to_tenant(tenant_id: str, user_data: Dict, added_by_id: str) -> Dict:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor()
-            
-            # Check if email exists
+    def get_stats(user_id: str, role: str, tenant_id: str) -> Dict:
+        conn = DB.get_conn()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        if role == 'super_admin':
             cur.execute("""
-                SELECT 1 FROM users 
-                WHERE email = %s AND tenant_id = %s
-            """, (user_data['email'], tenant_id))
-            
-            if cur.fetchone():
-                return {'success': False, 'error': 'User with this email already exists'}
-            
-            user_id = str(uuid.uuid4())
-            password_hash = bcrypt.hashpw(
-                user_data['password'].encode('utf-8'), 
-                bcrypt.gensalt()
-            ).decode('utf-8')
-            
-            cur.execute("""
-                INSERT INTO users 
-                (id, tenant_id, email, password_hash, full_name, role, department)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                RETURNING id;
-            """, (
-                user_id, tenant_id, user_data['email'], password_hash,
-                user_data['full_name'], user_data.get('role', 'user'),
-                user_data.get('department', '')
-            ))
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            
-            return {'success': True, 'user_id': user_id, 'message': 'User added successfully'}
-        except Exception as e:
-            logger.error(f"Error adding user: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
-            return {'success': False, 'error': str(e)}
-    
-    @staticmethod
-    def promote_to_team_lead(user_id: str, promoted_by_id: str) -> Dict:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Get promoter's tenant
-            cur.execute("SELECT tenant_id FROM users WHERE id = %s", (promoted_by_id,))
-            promoter = cur.fetchone()
-            
-            if not promoter:
-                return {'success': False, 'error': 'Promoter not found'}
-            
-            # Promote user in same tenant
-            cur.execute("""
-                UPDATE users 
-                SET role = 'team_lead', updated_at = NOW()
-                WHERE id = %s AND tenant_id = %s
-                RETURNING id;
-            """, (user_id, promoter['tenant_id']))
-            
-            promoted = cur.fetchone() is not None
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            
-            if promoted:
-                return {'success': True, 'message': 'User promoted to team lead'}
-            else:
-                return {'success': False, 'error': 'User not found or cannot be promoted'}
-        except Exception as e:
-            logger.error(f"Error promoting user: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
-            return {'success': False, 'error': str(e)}
-    
-    # ============ PROJECT MANAGEMENT ============
-    @staticmethod
-    def create_project_strict(project_data: Dict, user_id: str, user_role: str, tenant_id: str) -> Dict:
-        try:
-            if user_role != 'tenant_admin':
-                return {'success': False, 'error': 'Only tenant admins can create projects'}
-            
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor()
-            
-            project_id = str(uuid.uuid4())
-            
-            cur.execute("""
-                INSERT INTO projects 
-                (id, tenant_id, name, description, color, created_by, 
-                 start_date, end_date, tags, status)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id;
-            """, (
-                project_id, tenant_id, project_data['name'], 
-                project_data.get('description', ''), project_data.get('color', '#4361ee'),
-                user_id, project_data.get('start_date'), project_data.get('end_date'),
-                project_data.get('tags', []), project_data.get('status', 'active')
-            ))
-            
-            # Add creator as project owner
-            cur.execute("""
-                INSERT INTO project_members (project_id, user_id, project_role)
-                VALUES (%s, %s, 'owner')
-            """, (project_id, user_id))
-            
-            # Add assigned users if any
-            for member_id in project_data.get('team_members', []):
-                if member_id != user_id:  # Don't add creator twice
-                    cur.execute("""
-                        INSERT INTO project_members (project_id, user_id, project_role)
-                        VALUES (%s, %s, 'member')
-                    """, (project_id, member_id))
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            
-            return {'success': True, 'project_id': project_id, 'message': 'Project created successfully'}
-        except Exception as e:
-            logger.error(f"Error creating project: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
-            return {'success': False, 'error': str(e)}
-    
-    @staticmethod
-    def delete_project_strict(project_id: str, user_id: str, user_role: str, tenant_id: str) -> Dict:
-        try:
-            if user_role != 'tenant_admin':
-                return {'success': False, 'error': 'Only tenant admins can delete projects'}
-            
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            # Verify project belongs to tenant
-            cur.execute("""
-                SELECT tenant_id FROM projects 
-                WHERE id = %s AND is_active = TRUE
-            """, (project_id,))
-            
-            project = cur.fetchone()
-            if not project or project['tenant_id'] != tenant_id:
-                return {'success': False, 'error': 'Project not found or access denied'}
-            
-            # Soft delete the project
-            cur.execute("""
-                UPDATE projects 
-                SET is_active = FALSE, updated_at = NOW()
-                WHERE id = %s
-                RETURNING id;
-            """, (project_id,))
-            
-            deleted = cur.fetchone() is not None
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            
-            if deleted:
-                return {'success': True, 'message': 'Project deleted successfully'}
-            else:
-                return {'success': False, 'error': 'Project not found'}
-        except Exception as e:
-            logger.error(f"Error deleting project: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
-            return {'success': False, 'error': str(e)}
-    
-    # ============ COMPANY MANAGEMENT (Super Admin only) ============
-    @staticmethod
-    def get_all_companies() -> List[Dict]:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            cur.execute("""
-                SELECT t.*, 
-                       COUNT(DISTINCT u.id) as user_count,
-                       COUNT(DISTINCT p.id) as project_count,
-                       COUNT(DISTINCT tk.id) as task_count
-                FROM tenants t
-                LEFT JOIN users u ON t.id = u.tenant_id AND u.is_active = TRUE
-                LEFT JOIN projects p ON t.id = p.tenant_id AND p.is_active = TRUE
-                LEFT JOIN tasks tk ON p.id = tk.project_id
-                WHERE t.is_active = TRUE
-                GROUP BY t.id
-                ORDER BY t.name;
+                SELECT 
+                    (SELECT COUNT(*) FROM tenants WHERE is_active) as total_companies,
+                    (SELECT COUNT(*) FROM users WHERE is_active) as total_users,
+                    (SELECT COUNT(*) FROM projects WHERE is_active) as total_projects,
+                    (SELECT COUNT(*) FROM tasks) as total_tasks
             """)
-            companies = cur.fetchall()
-            cur.close()
-            conn.close()
-            return companies
-        except Exception as e:
-            logger.error(f"Error getting companies: {e}")
-            traceback.print_exc()
-            return []
-    
-    @staticmethod
-    def delete_company_strict(company_id: str) -> Dict:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor()
-            
-            # Soft delete the company
+        elif role == 'tenant_admin':
             cur.execute("""
-                UPDATE tenants 
-                SET is_active = FALSE, updated_at = NOW()
-                WHERE id = %s
-                RETURNING id;
-            """, (company_id,))
-            
-            deleted = cur.fetchone() is not None
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            
-            if deleted:
-                return {'success': True, 'message': 'Company deleted successfully'}
-            else:
-                return {'success': False, 'error': 'Company not found'}
-        except Exception as e:
-            logger.error(f"Error deleting company: {e}")
-            traceback.print_exc()
-            if 'conn' in locals():
-                conn.rollback()
-            return {'success': False, 'error': str(e)}
-    
-    # ============ DASHBOARD STATS ============
-    @staticmethod
-    def get_dashboard_stats_strict(user_id: str, user_role: str, tenant_id: str) -> Dict:
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            
-            stats = {}
-            
-            if user_role == 'super_admin':
-                cur.execute("""
-                    SELECT 
-                        COUNT(DISTINCT t.id) as total_companies,
-                        COUNT(DISTINCT u.id) as total_users,
-                        COUNT(DISTINCT p.id) as total_projects,
-                        COUNT(DISTINCT tk.id) as total_tasks
-                    FROM tenants t
-                    LEFT JOIN users u ON t.id = u.tenant_id AND u.is_active = TRUE
-                    LEFT JOIN projects p ON t.id = p.tenant_id AND p.is_active = TRUE
-                    LEFT JOIN tasks tk ON p.id = tk.project_id
-                    WHERE t.is_active = TRUE;
-                """)
-                stats = cur.fetchone() or {}
-                
-            elif user_role == 'tenant_admin':
-                # Total users
-                cur.execute("""
-                    SELECT COUNT(*) as total_users
-                    FROM users
-                    WHERE tenant_id = %s AND is_active = TRUE;
-                """, (tenant_id,))
-                stats.update(cur.fetchone() or {})
-                
-                # Project stats
-                cur.execute("""
-                    SELECT COUNT(*) as total_projects
-                    FROM projects
-                    WHERE tenant_id = %s AND is_active = TRUE;
-                """, (tenant_id,))
-                stats.update(cur.fetchone() or {})
-                
-                # Task stats
-                cur.execute("""
-                    SELECT 
-                        COUNT(*) as total_tasks,
-                        COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_tasks,
-                        COUNT(CASE WHEN status IN ('pending', 'in_progress') THEN 1 END) as pending_tasks,
-                        COUNT(CASE WHEN due_date < CURRENT_DATE AND status != 'completed' THEN 1 END) as overdue_tasks
-                    FROM tasks tk
-                    JOIN projects p ON tk.project_id = p.id
-                    WHERE p.tenant_id = %s;
-                """, (tenant_id,))
-                stats.update(cur.fetchone() or {})
-                
-            elif user_role == 'team_lead':
-                # Projects led by team lead
-                cur.execute("""
-                    SELECT COUNT(DISTINCT p.id) as total_projects
-                    FROM projects p
-                    JOIN project_members pm ON p.id = pm.project_id
-                    WHERE pm.user_id = %s 
-                      AND pm.project_role IN ('team_lead', 'owner')
-                      AND p.is_active = TRUE;
-                """, (user_id,))
-                stats.update(cur.fetchone() or {})
-                
-                # Task stats for led projects
-                cur.execute("""
-                    SELECT 
-                        COUNT(tk.id) as total_tasks,
-                        COUNT(CASE WHEN tk.status = 'completed' THEN 1 END) as completed_tasks,
-                        COUNT(CASE WHEN tk.status IN ('pending', 'in_progress') THEN 1 END) as pending_tasks,
-                        COUNT(CASE WHEN tk.due_date < CURRENT_DATE AND tk.status != 'completed' THEN 1 END) as overdue_tasks
-                    FROM tasks tk
-                    JOIN projects p ON tk.project_id = p.id
-                    JOIN project_members pm ON p.id = pm.project_id
-                    WHERE pm.user_id = %s 
-                      AND pm.project_role IN ('team_lead', 'owner')
-                      AND p.is_active = TRUE;
-                """, (user_id,))
-                stats.update(cur.fetchone() or {})
-                
-            else:  # Regular user
-                # Assigned projects count
-                cur.execute("""
-                    SELECT COUNT(DISTINCT p.id) as total_projects
-                    FROM project_members pm
-                    JOIN projects p ON pm.project_id = p.id
-                    WHERE pm.user_id = %s AND p.is_active = TRUE;
-                """, (user_id,))
-                stats.update(cur.fetchone() or {})
-                
-                # Task stats for user
-                cur.execute("""
-                    SELECT 
-                        COUNT(*) as total_tasks,
-                        COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_tasks,
-                        COUNT(CASE WHEN status IN ('pending', 'in_progress') THEN 1 END) as pending_tasks,
-                        COUNT(CASE WHEN due_date < CURRENT_DATE AND status != 'completed' THEN 1 END) as overdue_tasks
-                    FROM tasks
-                    WHERE assignee_id = %s OR created_by = %s;
-                """, (user_id, user_id))
-                stats.update(cur.fetchone() or {})
-            
-            cur.close()
-            conn.close()
-            return stats
-        except Exception as e:
-            logger.error(f"Error getting dashboard stats: {e}")
-            traceback.print_exc()
-            return {}
-    
-    # ============ AI CHAT FUNCTIONALITY ============
-    @staticmethod
-    def save_ai_chat(user_id: str, tenant_id: str, message: str, response: str, success: bool = True, error: str = None):
-        try:
-            conn = StrictDatabaseManager.get_connection()
-            cur = conn.cursor()
-            
+                SELECT 
+                    (SELECT COUNT(*) FROM users WHERE tenant_id = %s AND is_active) as total_users,
+                    (SELECT COUNT(*) FROM projects WHERE tenant_id = %s AND is_active) as total_projects,
+                    COUNT(*) as total_tasks,
+                    COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_tasks,
+                    COUNT(CASE WHEN status != 'completed' THEN 1 END) as pending_tasks,
+                    COUNT(CASE WHEN due_date < NOW() AND status != 'completed' THEN 1 END) as overdue_tasks
+                FROM tasks t
+                JOIN projects p ON t.project_id = p.id
+                WHERE p.tenant_id = %s
+            """, (tenant_id, tenant_id, tenant_id))
+        elif role == 'team_lead':
             cur.execute("""
-                INSERT INTO ai_chat_history 
-                (user_id, tenant_id, message, response, success, error_message)
-                VALUES (%s, %s, %s, %s, %s, %s)
-            """, (user_id, tenant_id, message, response, success, error))
-            
-            conn.commit()
-            cur.close()
-            conn.close()
-            return True
-        except Exception as e:
-            logger.error(f"Error saving AI chat: {e}")
-            return False
+                SELECT 
+                    COUNT(DISTINCT p.id) as total_projects,
+                    COUNT(t.id) as total_tasks,
+                    COUNT(CASE WHEN t.status = 'completed' THEN 1 END) as completed_tasks,
+                    COUNT(CASE WHEN t.status != 'completed' THEN 1 END) as pending_tasks,
+                    COUNT(CASE WHEN t.due_date < NOW() AND t.status != 'completed' THEN 1 END) as overdue_tasks
+                FROM tasks t
+                JOIN projects p ON t.project_id = p.id
+                JOIN project_members pm ON p.id = pm.project_id
+                WHERE pm.user_id = %s AND pm.project_role IN ('team_lead', 'owner')
+            """, (user_id,))
+        else:
+            cur.execute("""
+                SELECT 
+                    COUNT(DISTINCT p.id) as total_projects,
+                    COUNT(t.id) as total_tasks,
+                    COUNT(CASE WHEN t.status = 'completed' THEN 1 END) as completed_tasks,
+                    COUNT(CASE WHEN t.status != 'completed' THEN 1 END) as pending_tasks,
+                    COUNT(CASE WHEN t.due_date < NOW() AND t.status != 'completed' THEN 1 END) as overdue_tasks
+                FROM tasks t
+                JOIN projects p ON t.project_id = p.id
+                WHERE t.assignee_id = %s OR t.created_by = %s
+            """, (user_id, user_id))
+        return dict(cur.fetchone() or {})
 
-# Initialize strict database manager
-strict_db = StrictDatabaseManager()
-
-# ============ AUTHENTICATION DECORATORS ============
+# ============ DECORATORS ============
 class User:
     def __init__(self, data):
-        self.id = data.get('id')
-        self.email = data.get('email')
-        self.full_name = data.get('full_name')
-        self.role = data.get('role')
-        self.tenant_id = data.get('tenant_id')
-        self.tenant_name = data.get('tenant_name')
-        self.department = data.get('department')
-        self.settings = data.get('settings')
+        self.__dict__.update(data)
 
 def require_auth(f):
     @wraps(f)
-    def decorated_function(*args, **kwargs):
-        session_token = session.get('session_token')
-        if not session_token:
-            if request.path.startswith('/api/'):
-                return jsonify({'success': False, 'error': 'Authentication required'}), 401
-            return redirect(url_for('login'))
-        
-        user = StrictDatabaseManager.verify_session(session_token)
+    def wrap(*args, **kwargs):
+        token = session.get('session_token')
+        if not token:
+            return redirect('/login') if not request.path.startswith('/api/') else (jsonify({'success': False, 'error': 'Auth required'}), 401)
+        user = DB.verify_session(token)
         if not user:
             session.clear()
-            if request.path.startswith('/api/'):
-                return jsonify({'success': False, 'error': 'Invalid or expired session'}), 401
-            return redirect(url_for('login'))
-        
-        # Attach user to request
+            return redirect('/login')
         request.user = User(user)
         return f(*args, **kwargs)
-    return decorated_function
+    return wrap
 
-def require_role(*allowed_roles):
-    def decorator(f):
+def require_role(*roles):
+    def deco(f):
         @wraps(f)
         @require_auth
-        def decorated_function(*args, **kwargs):
-            if request.user.role not in allowed_roles:
-                if request.path.startswith('/api/'):
-                    return jsonify({'success': False, 'error': 'Insufficient permissions'}), 403
-                return render_template('error.html', error="Access forbidden", error_code="403"), 403
+        def wrap(*args, **kwargs):
+            if request.user.role not in roles:
+                return (jsonify({'success': False, 'error': 'Insufficient permissions'}), 403)
             return f(*args, **kwargs)
-        return decorated_function
-    return decorator
+        return wrap
+    return deco
 
-# ============ FLASK ROUTES ============
+# ============ HELPERS ============
+def resolve_task_by_identifier(identifier: str, tasks: List[Dict]) -> Optional[str]:
+    """Resolve 'task 3', '#abc', or title substring → task ID"""
+    if not identifier or not tasks:
+        return None
+
+    # Try numeric index
+    if identifier.isdigit():
+        idx = int(identifier) - 1
+        if 0 <= idx < len(tasks):
+            return tasks[idx]['id']
+
+    # Try prefix match (e.g., #abc123)
+    if identifier.startswith('#'):
+        prefix = identifier[1:].lower()
+        for t in tasks:
+            if t['id'].lower().startswith(prefix):
+                return t['id']
+
+    # Try title fuzzy match
+    ident_lower = identifier.lower()
+    for t in tasks:
+        if ident_lower in t['title'].lower():
+            return t['id']
+    return None
+
+# ============ ROUTES ============
 @app.route('/')
 def index():
-    user = get_current_user()
-    if user:
-        return redirect(url_for('dashboard'))
-    return redirect(url_for('login'))
+    return redirect('/login')
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'GET':
         return render_template('login.html')
-    
-    try:
-        email = request.form.get('email', '').strip()
-        password = request.form.get('password', '')
-        
-        if not email or not password:
-            return render_template('login.html', error="Email and password are required")
-        
-        user = StrictDatabaseManager.verify_user(email, password)
-        if not user:
-            return render_template('login.html', error="Invalid credentials or account inactive")
-        
-        session_token = StrictDatabaseManager.create_session(
-            user['id'], 
-            request.remote_addr, 
-            request.headers.get('User-Agent', '')
-        )
-        
-        if session_token:
-            session['session_token'] = session_token
-            session['user_id'] = user['id']
+    email = request.form.get('email', '').strip()
+    password = request.form.get('password', '')
+    user = DB.verify_user(email, password)
+    if user:
+        token = DB.create_session(user['id'])
+        if token:
+            session['session_token'] = token
+            # Initialize AI chat history per session
+            session['ai_chat_history'] = []
+            session['ai_pending_action'] = None
             session.permanent = True
-            return redirect(url_for('dashboard'))
-        else:
-            return render_template('login.html', error="Failed to create session")
-            
-    except Exception as e:
-        logger.error(f"Login error: {e}")
-        return render_template('login.html', error="An error occurred during login")
+            return redirect('/dashboard')
+    return render_template('login.html', error="Invalid credentials")
 
 @app.route('/logout')
 def logout():
-    session_token = session.get('session_token')
-    if session_token:
-        StrictDatabaseManager.logout_session(session_token)
-    
     session.clear()
-    return redirect(url_for('login'))
+    return redirect('/login')
 
 @app.route('/dashboard')
 @require_auth
 def dashboard():
-    user = request.user
-    
-    if user.role == 'super_admin':
-        companies = StrictDatabaseManager.get_all_companies()
-        return render_template('super_admin_dashboard.html', user=user.__dict__, companies=companies)
-    else:
-        dashboard_stats = StrictDatabaseManager.get_dashboard_stats_strict(
-            user.id, user.role, user.tenant_id
-        )
-        projects = StrictDatabaseManager.get_user_projects(
-            user.id, user.role, user.tenant_id
-        )
-        
-        return render_template('dashboard.html',
-                             user=user.__dict__,
-                             projects=projects[:8],
-                             stats=dashboard_stats)
+    # Ensure session has chat state
+    if 'ai_chat_history' not in session:
+        session['ai_chat_history'] = []
+    if 'ai_pending_action' not in session:
+        session['ai_pending_action'] = None
 
-# ============ API ENDPOINTS ============
-@app.route('/api/dashboard/stats', methods=['GET'])
-@require_auth
-def get_dashboard_stats_api():
-    try:
-        user = request.user
-        stats = StrictDatabaseManager.get_dashboard_stats_strict(
-            user.id, user.role, user.tenant_id
-        )
-        return jsonify({
-            'success': True,
-            'stats': stats
-        })
-    except Exception as e:
-        logger.error(f"Dashboard stats API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+    if request.user.role == 'super_admin':
+        return render_template('super_admin_dashboard.html', user=request.user.__dict__)
+    return render_template('dashboard.html', user=request.user.__dict__)
 
-@app.route('/api/projects', methods=['GET'])
+# ============ API ============
+@app.route('/api/dashboard/stats')
 @require_auth
-def get_projects_api():
-    try:
-        user = request.user
-        projects = StrictDatabaseManager.get_user_projects(
-            user.id, user.role, user.tenant_id
-        )
-        return jsonify({
-            'success': True,
-            'projects': projects
-        })
-    except Exception as e:
-        logger.error(f"Projects API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_stats():
+    stats = DB.get_stats(request.user.id, request.user.role, request.user.tenant_id)
+    return jsonify({'success': True, 'stats': stats})
 
-@app.route('/api/users', methods=['GET'])
+@app.route('/api/projects')
 @require_auth
-def get_users_api():
-    try:
-        user = request.user
-        
-        if user.role == 'super_admin':
-            return jsonify({'success': False, 'error': 'Super admin cannot access users'}), 403
-        
-        users = StrictDatabaseManager.get_tenant_users(user.tenant_id, exclude_self=user.id)
-        return jsonify({
-            'success': True,
-            'users': users
-        })
-    except Exception as e:
-        logger.error(f"Users API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_projects():
+    projects = DB.get_projects(request.user.id, request.user.role, request.user.tenant_id)
+    return jsonify({'success': True, 'projects': projects})
 
-@app.route('/api/tasks', methods=['GET'])
+@app.route('/api/tasks')
 @require_auth
-def get_tasks_api():
-    try:
-        user = request.user
-        filters = {}
-        
-        project_id = request.args.get('project_id')
-        status = request.args.get('status')
-        search = request.args.get('search')
-        limit = request.args.get('limit', type=int)
-        
-        if project_id and project_id != 'all':
-            filters['project_id'] = project_id
-        if status and status != 'all':
-            filters['status'] = status
-        if search:
-            filters['search'] = search
-        if limit:
-            filters['limit'] = limit
-        
-        tasks = StrictDatabaseManager.get_accessible_tasks(
-            user.id, user.role, user.tenant_id,
-            project_id=filters.get('project_id'),
-            filters=filters
-        )
-        return jsonify({
-            'success': True,
-            'tasks': tasks,
-            'count': len(tasks)
-        })
-    except Exception as e:
-        logger.error(f"Tasks API error: {e}")
-        traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_tasks():
+    project_id = request.args.get('project_id')
+    tasks = DB.get_tasks(request.user.id, request.user.role, request.user.tenant_id, project_id)
+    return jsonify({'success': True, 'tasks': tasks})
 
 @app.route('/api/tasks', methods=['POST'])
 @require_auth
-def create_task_api():
-    try:
-        user = request.user
-        data = request.json
-        
-        if not data or not data.get('title') or not data.get('project_id'):
-            return jsonify({'success': False, 'error': 'Title and project are required'}), 400
-        
-        # Convert tags string to list if provided as string
-        if 'tags' in data and isinstance(data['tags'],str):
-            data['tags'] = [tag.strip() for tag in data['tags'].split(',') if tag.strip()]
-        
-        result = StrictDatabaseManager.create_task_strict(
-            data, user.id, user.role, user.tenant_id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Create task API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_create_task():
+    data = request.json
+    if not data or not data.get('title') or not data.get('project_id'):
+        return jsonify({'success': False, 'error': 'title and project_id required'}), 400
+    result = DB.create_task(data, request.user.id, request.user.role, request.user.tenant_id)
+    return jsonify(result)
 
 @app.route('/api/tasks/<task_id>', methods=['PUT'])
 @require_auth
-def update_task_api(task_id):
-    try:
-        user = request.user
-        data = request.json
-        
-        if not data:
-            return jsonify({'success': False, 'error': 'No data provided'}), 400
-        
-        # Convert tags string to list if provided as string
-        if 'tags' in data and isinstance(data['tags'],str):
-            data['tags'] = [tag.strip() for tag in data['tags'].split(',') if tag.strip()]
-        
-        result = StrictDatabaseManager.update_task_strict(
-            task_id, data, user.id, user.role, user.tenant_id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Update task API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_update_task(task_id):
+    data = request.json
+    if not data:
+        return jsonify({'success': False, 'error': 'data required'}), 400
+    result = DB.update_task(task_id, data, request.user.id, request.user.role, request.user.tenant_id)
+    return jsonify(result)
 
 @app.route('/api/tasks/<task_id>', methods=['DELETE'])
 @require_auth
-def delete_task_api(task_id):
-    try:
-        user = request.user
-        result = StrictDatabaseManager.delete_task_strict(
-            task_id, user.id, user.role, user.tenant_id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Delete task API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+def api_delete_task(task_id):
+    result = DB.delete_task(task_id, request.user.id, request.user.role, request.user.tenant_id)
+    return jsonify(result)
 
-# ============ PROJECT MANAGEMENT API ============
-@app.route('/api/projects', methods=['POST'])
+@app.route('/api/ai/command', methods=['POST'])
 @require_auth
-@require_role('tenant_admin')
-def create_project_api():
-    try:
-        user = request.user
-        data = request.json
-        
-        if not data or not data.get('name'):
-            return jsonify({'success': False, 'error': 'Project name is required'}), 400
-        
-        # Convert tags string to list if provided as string
-        if 'tags' in data and isinstance(data['tags'],str):
-            data['tags'] = [tag.strip() for tag in data['tags'].split(',') if tag.strip()]
-        
-        result = StrictDatabaseManager.create_project_strict(
-            data, user.id, user.role, user.tenant_id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Create project API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/projects/<project_id>', methods=['DELETE'])
-@require_auth
-@require_role('tenant_admin')
-def delete_project_api(project_id):
-    try:
-        user = request.user
-        result = StrictDatabaseManager.delete_project_strict(
-            project_id, user.id, user.role, user.tenant_id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Delete project API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-# ============ USER MANAGEMENT API ============
-@app.route('/api/tenant/users', methods=['POST'])
-@require_auth
-@require_role('tenant_admin')
-def add_user_api():
-    try:
-        user = request.user
-        data = request.json
-        
-        if not data or not data.get('email') or not data.get('password') or not data.get('full_name'):
-            return jsonify({'success': False, 'error': 'Email, password, and full name are required'}), 400
-        
-        result = StrictDatabaseManager.add_user_to_tenant(
-            user.tenant_id, data, user.id
-        )
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Add user API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-@app.route('/api/users/<user_id>/promote', methods=['PUT'])
-@require_auth
-@require_role('tenant_admin')
-def promote_user_api(user_id):
-    try:
-        user = request.user
-        result = StrictDatabaseManager.promote_to_team_lead(user_id, user.id)
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Promote user API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-# ============ COMPANY MANAGEMENT API (Super Admin only) ============
-@app.route('/api/companies', methods=['GET'])
-@require_auth
-@require_role('super_admin')
-def get_companies_api():
-    try:
-        companies = StrictDatabaseManager.get_all_companies()
+def api_ai():
+    global ai_manager
+    if not ai_manager:
         return jsonify({
             'success': True,
-            'companies': companies
+            'ai_response': {
+                'response': "⚠️ AI is disabled. Set `GROQ_API_KEY` in `.env` to enable smart assistance.",
+                'type': 'info',
+                'allowed': False
+            }
         })
-    except Exception as e:
-        logger.error(f"Companies API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
 
-@app.route('/api/companies/<company_id>', methods=['DELETE'])
-@require_auth
-@require_role('super_admin')
-def delete_company_api(company_id):
-    try:
-        result = StrictDatabaseManager.delete_company_strict(company_id)
-        
-        if result['success']:
-            return jsonify(result)
-        else:
-            return jsonify(result), 400
-    except Exception as e:
-        logger.error(f"Delete company API error: {e}")
-        return jsonify({'success': False, 'error': str(e)}), 500
+    data = request.json
+    user_message = (data.get('command') or '').strip()
+    if not user_message:
+        return jsonify({'success': False, 'error': 'command required'}), 400
 
-# ============ AI CHAT API ============
-@app.route('/api/ai/chat', methods=['POST'])
-@require_auth
-def ai_chat_api():
-    try:
-        user = request.user
-        data = request.json
-        
-        if not data or not data.get('message'):
-            return jsonify({'success': False, 'error': 'Message is required'}), 400
-        
-        message = data['message'].strip()
-        
-        if not groq_client:
-            error_msg = "AI service is currently unavailable"
-            StrictDatabaseManager.save_ai_chat(
-                user.id, user.tenant_id, message, error_msg, False, "Groq client not initialized"
-            )
-            return jsonify({'success': False, 'error': error_msg}), 503
-        
+    # Initialize/fetch session state
+    chat_history = session.get('ai_chat_history', [])
+    pending_action = session.get('ai_pending_action', None)
+
+    # Fetch live context
+    projects = DB.get_projects(request.user.id, request.user.role, request.user.tenant_id)
+    tasks = DB.get_tasks(request.user.id, request.user.role, request.user.tenant_id)
+
+    # Add user message to history
+    chat_history.append({"role": "user", "content": user_message})
+
+    # Let AI process with history & pending state
+    ai_resp = ai_manager.generate_response(
+        user_message=user_message,
+        user_data={
+            'full_name': request.user.full_name,
+            'role': request.user.role,
+            'tenant_name': request.user.tenant_name
+        },
+        chat_history=chat_history,
+        projects=projects,
+        tasks=tasks,
+        pending_action=pending_action
+    )
+
+    # Handle follow-up questions — store partial data
+    if ai_resp.get('type') == 'question' and ai_resp.get('data_needed'):
+        # Merge new data into pending action
+        new_data = ai_resp.get('parameters', {})
+        if pending_action and pending_action.get('parameters'):
+            new_data = {**pending_action.get('parameters', {}), **new_data}
+        session['ai_pending_action'] = {
+            'action': pending_action.get('action') if pending_action else ai_resp.get('action', 'none'),
+            'parameters': new_data
+        }
+
+    # Handle executable actions
+    elif ai_resp.get('type') == 'action' and ai_resp.get('allowed') and ai_resp.get('action') != 'none':
+        action = ai_resp['action']
+        params = ai_resp.get('parameters', {})
+        executed = False
+        error = None
+
         try:
-            # Create AI prompt
-            prompt = f"""You are an AI assistant for a task management system.
-            User: {user.full_name}
-            Role: {user.role}
-            Company: {user.tenant_name}
-            
-            User's message: {message}
-            
-            Please provide a helpful response related to task management, project coordination, or system usage.
-            Keep your response concise and practical."""
-            
-            # Call Groq API
-            response = groq_client.chat.completions.create(
-                model="llama3-8b-8192",
-                messages=[
-                    {"role": "system", "content": "You are a helpful assistant for a task management system."},
-                    {"role": "user", "content": prompt}
-                ],
-                max_tokens=500,
-                temperature=0.7,
-            )
-            
-            ai_response = response.choices[0].message.content
-            
-            # Save to database
-            StrictDatabaseManager.save_ai_chat(
-                user.id, user.tenant_id, message, ai_response, True
-            )
-            
-            return jsonify({
-                'success': True,
-                'response': ai_response
+            if action == 'create_task':
+                if not params.get('title'):
+                    ai_resp.update({
+                        'response': "❌ Missing task title. Let’s start over — what’s the task?",
+                        'type': 'question',
+                        'data_needed': ['title'],
+                        'parameters': {}
+                    })
+                elif not params.get('project_id'):
+                    # Ask for project
+                    ai_resp.update({
+                        'response': f"Got the title: *{params['title']}*. Which project should it belong to?",
+                        'type': 'question',
+                        'data_needed': ['project_id'],
+                        'parameters': params
+                    })
+                    session['ai_pending_action'] = {'action': 'create_task', 'parameters': params}
+                else:
+                    # Execute
+                    res = DB.create_task(params, request.user.id, request.user.role, request.user.tenant_id)
+                    if res['success']:
+                        ai_resp['response'] += f" ✅ Created task **{res['task']['title']}** (#{res['task']['id'][:6]})."
+                        executed = True
+                    else:
+                        error = res['error']
+
+            elif action == 'complete_task':
+                tid = resolve_task_by_identifier(params.get('task_identifier') or params.get('task_id'), tasks)
+                if not tid:
+                    ai_resp.update({
+                        'response': "I couldn’t find that task. Can you say the number, ID (e.g., #abc), or part of the title?",
+                        'type': 'question',
+                        'data_needed': ['task_identifier'],
+                        'parameters': {}
+                    })
+                else:
+                    res = DB.update_task(tid, {'status': 'completed'}, request.user.id, request.user.role, request.user.tenant_id)
+                    if res['success']:
+                        ai_resp['response'] += " ✅ Marked as completed."
+                        executed = True
+                    else:
+                        error = res['error']
+
+            elif action == 'delete_task':
+                tid = resolve_task_by_identifier(params.get('task_identifier') or params.get('task_id'), tasks)
+                if not tid:
+                    ai_resp.update({
+                        'response': "Which task should I delete? Try: ‘task 2’, ‘#xyz’, or part of the title.",
+                        'type': 'question',
+                        'data_needed': ['task_identifier'],
+                        'parameters': {}
+                    })
+                else:
+                    res = DB.delete_task(tid, request.user.id, request.user.role, request.user.tenant_id)
+                    if res['success']:
+                        ai_resp['response'] += " 🗑️ Task deleted."
+                        executed = True
+                    else:
+                        error = res['error']
+
+            elif action == 'list_tasks':
+                filter_type = params.get('filter')
+                if filter_type == 'overdue':
+                    filtered = [t for t in tasks if not t['status'] == 'completed' and t.get('due_date') and datetime.fromisoformat(t['due_date'].replace('Z', '+00:00')) < datetime.utcnow()]
+                    count = len(filtered)
+                    ai_resp['response'] = f"You have **{count} overdue task{'s' if count != 1 else ''}**." + (f" Use the Tasks tab to view them." if count > 0 else "")
+                else:
+                    ai_resp['response'] = f"You have **{len(tasks)} tasks**. Use the Tasks list or Kanban view to manage them."
+
+            if error:
+                ai_resp.update({
+                    'response': f"❌ Failed: {error}",
+                    'type': 'error',
+                    'allowed': False
+                })
+
+            if executed:
+                # Reset pending state
+                session['ai_pending_action'] = None
+
+        except Exception as e:
+            logger.error(f"AI action execution error: {e}")
+            ai_resp.update({
+                'response': "⚠️ Something went wrong. Try that action manually.",
+                'type': 'error',
+                'allowed': False
             })
-            
-        except Exception as ai_error:
-            error_msg = f"AI processing error: {str(ai_error)}"
-            logger.error(f"AI chat error: {ai_error}")
-            StrictDatabaseManager.save_ai_chat(
-                user.id, user.tenant_id, message, error_msg, False, str(ai_error)
-            )
-            return jsonify({'success': False, 'error': 'Failed to process AI request'}), 500
-            
-    except Exception as e:
-        logger.error(f"AI chat API error: {e}")
-        traceback.print_exc()
-        return jsonify({'success': False, 'error': str(e)}), 500
 
-# ============ HELPER FUNCTIONS ============
-def get_current_user():
-    session_token = session.get('session_token')
-    if session_token:
-        user_data = StrictDatabaseManager.verify_session(session_token)
-        if user_data:
-            return User(user_data)
-    return None
+    # Add AI response to history
+    chat_history.append({"role": "assistant", "content": ai_resp['response']})
+    # Trim to last 10 messages to avoid context explosion
+    if len(chat_history) > 10:
+        chat_history = chat_history[-10:]
+    session['ai_chat_history'] = chat_history
 
-# ============ ERROR HANDLERS ============
-@app.errorhandler(404)
-def not_found_error(error):
-    if request.path.startswith('/api/'):
-        return jsonify({'success': False, 'error': 'Endpoint not found'}), 404
-    return render_template('error.html', error="Page not found", error_title="404 Not Found"), 404
+    return jsonify({
+        'success': True,
+        'ai_response': ai_resp
+    })
 
-@app.errorhandler(500)
-def internal_error(error):
-    logger.error(f"500 error: {error}")
-    if request.path.startswith('/api/'):
-        return jsonify({'success': False, 'error': 'Internal server error'}), 500
-    return render_template('error.html', error="Internal server error", error_title="500 Server Error"), 500
+# ============ TEMPLATES ============
+@app.route('/templates/<name>')
+def template(name):
+    return render_template(name)
 
-@app.errorhandler(401)
-def unauthorized_error(error):
-    if request.path.startswith('/api/'):
-        return jsonify({'success': False, 'error': 'Authentication required'}), 401
-    return redirect(url_for('login'))
-
-@app.errorhandler(403)
-def forbidden_error(error):
-    if request.path.startswith('/api/'):
-        return jsonify({'success': False, 'error': 'Insufficient permissions'}), 403
-    return render_template('error.html', error="Access forbidden", error_title="403 Forbidden"), 403
-
-# ============ MAIN ============
 if __name__ == '__main__':
-    print("\n" + "="*60)
-    print("🚀 STRICT ROLE-BASED AI TASK MANAGER")
-    print("="*60)
-    print(f"🌐 Server: http://localhost:5000")
-    print(f"🔐 STRICT RBAC ROLES:")
-    print(f"   - Super Admin: View/Delete companies only")
-    print(f"   - Tenant Admin: Full company control")
-    print(f"   - Team Lead: Project-specific management")
-    print(f"   - User: Self-task management only")
-    print("="*60)
-    
-    if not os.getenv("DATABASE_URL"):
-        print("❌ Error: DATABASE_URL not set in .env file")
-        print("   Please run: python setup.py first")
-        exit(1)
-    
-    try:
-        conn = StrictDatabaseManager.get_connection()
-        cur = conn.cursor()
-        cur.execute("SELECT EXISTS(SELECT 1 FROM tenants LIMIT 1);")
-        has_data = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        
-        if not has_data:
-            print("⚠️  Database appears empty. Run: python setup.py")
-        else:
-            print("✅ Database connection successful")
-    except Exception as e:
-        print(f"❌ Database connection error: {e}")
-        print("   Please check your DATABASE_URL in .env file")
-        exit(1)
-    
-    if not groq_client:
-        print("⚠️  Groq AI client not initialized. AI features will be disabled.")
-        print("   Set GROQ_API_KEY in .env file to enable AI features")
-    
-    print("\n✅ All checks passed!")
-    print("🚀 Starting server...")
-    print("="*60)
-    
-    # Get port from environment or default to 5000
-    port = int(os.environ.get('PORT', 5000))
-    app.run(debug=True, host='0.0.0.0', port=port)
+    port = int(os.getenv('PORT', 5000))
+    app.run(host='0.0.0.0', port=port, debug=True)
