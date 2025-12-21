@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Error - AI Task Manager{% endblock %}
+{% block content %}
+<div class="error-container" style="
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: calc(100vh - 73px);
+    background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+    padding: 2rem;
+">
+    <div class="error-card" style="
+        background: white;
+        border-radius: 1rem;
+        padding: 3rem;
+        width: 100%;
+        max-width: 500px;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        border: 1px solid #e2e8f0;
+        text-align: center;
+    ">
+        <div style="
+            width: 100px;
+            height: 100px;
+            background: linear-gradient(135deg, #ef4444, #f59e0b);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 1.5rem;
+            color: white;
+            font-size: 3rem;
+        ">
+            <i class="fas fa-exclamation-triangle"></i>
+        </div>
+        
+        <h2 style="color: #1e293b; margin-bottom: 0.5rem;">
+            {% if error_code %}{{ error_code }} - {% endif %}{{ error_title|default('Something went wrong') }}
+        </h2>
+        
+        <p style="color: #64748b; margin-bottom: 2rem; font-size: 1rem;">
+            {{ error|default('An unexpected error occurred. Please try again.') }}
+        </p>
+        
+        <div style="display: flex; gap: 1rem; justify-content: center;">
+            <button onclick="window.history.back()" style="
+                background: #f1f5f9;
+                color: #334155;
+                border: 1px solid #e2e8f0;
+                border-radius: 0.5rem;
+                padding: 0.75rem 1.5rem;
+                font-size: 0.875rem;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.2s;
+                display: flex;
+                align-items: center;
+                gap: 0.5rem;
+            ">
+                <i class="fas fa-arrow-left"></i>
+                Go Back
+            </button>
+            
+            <button onclick="window.location.href='/dashboard'" style="
+                background: linear-gradient(135deg, #4361ee, #7209b7);
+                color: white;
+                border: none;
+                border-radius: 0.5rem;
+                padding: 0.75rem 1.5rem;
+                font-size: 0.875rem;
+                font-weight: 500;
+                cursor: pointer;
+                transition: all 0.2s;
+                display: flex;
+                align-items: center;
+                gap: 0.5rem;
+            ">
+                <i class="fas fa-home"></i>
+                Go to Dashboard
+            </button>
+        </div>
+        
+        {% if session.get('session_token') and error_code == '403' %}
+        <div style="margin-top: 2rem; padding-top: 2rem; border-top: 1px solid #e2e8f0;">
+            <p style="font-size: 0.875rem; color: #64748b; margin-bottom: 1rem;">
+                <i class="fas fa-info-circle"></i>
+                You don't have permission to access this resource. Contact your administrator if you believe this is an error.
+            </p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<style>
+    button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    }
+</style>
+{% endblock %}

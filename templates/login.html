@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Login - AI Task Manager{% endblock %}
+{% block content %}
+<div class="login-container" style="
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: calc(100vh - 73px);
+    background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+    padding: 2rem;
+">
+    <div class="login-card" style="
+        background: white;
+        border-radius: 1rem;
+        padding: 3rem;
+        width: 100%;
+        max-width: 400px;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        border: 1px solid #e2e8f0;
+    ">
+        <div class="login-header" style="text-align: center; margin-bottom: 2rem;">
+            <div style="
+                width: 80px;
+                height: 80px;
+                background: linear-gradient(135deg, #4361ee, #7209b7);
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin: 0 auto 1.5rem;
+                color: white;
+                font-size: 2.5rem;
+            ">
+                <i class="fas fa-robot"></i>
+            </div>
+            <h2 style="color: #1e293b; margin-bottom: 0.5rem;">Welcome Back</h2>
+            <p style="color: #64748b; font-size: 0.875rem;">Sign in to your AI Task Manager</p>
+        </div>
+        
+        {% if error %}
+        <div style="background: #fee2e2; color: #dc2626; padding: 0.75rem; border-radius: 0.5rem; margin-bottom: 1.5rem; font-size: 0.875rem;">
+            <i class="fas fa-exclamation-triangle"></i> {{ error }}
+        </div>
+        {% endif %}
+        
+        <form method="POST" style="display: flex; flex-direction: column; gap: 1.25rem;">
+            <div class="form-group">
+                <label for="email" style="
+                    display: block;
+                    margin-bottom: 0.5rem;
+                    font-size: 0.875rem;
+                    font-weight: 500;
+                    color: #334155;
+                ">Email Address</label>
+                <div style="position: relative;">
+                    <input type="email" name="email" id="email" required style="
+                        width: 100%;
+                        padding: 0.75rem 1rem 0.75rem 2.5rem;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 0.5rem;
+                        font-size: 0.875rem;
+                        color: #334155;
+                        transition: all 0.2s;
+                    " placeholder="you@example.com">
+                    <i class="fas fa-envelope" style="
+                        position: absolute;
+                        left: 1rem;
+                        top: 50%;
+                        transform: translateY(-50%);
+                        color: #94a3b8;
+                    "></i>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                    <label for="password" style="
+                        font-size: 0.875rem;
+                        font-weight: 500;
+                        color: #334155;
+                    ">Password</label>
+                </div>
+                <div style="position: relative;">
+                    <input type="password" name="password" id="password" required style="
+                        width: 100%;
+                        padding: 0.75rem 1rem 0.75rem 2.5rem;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 0.5rem;
+                        font-size: 0.875rem;
+                        color: #334155;
+                        transition: all 0.2s;
+                    " placeholder="Enter your password">
+                    <i class="fas fa-lock" style="
+                        position: absolute;
+                        left: 1rem;
+                        top: 50%;
+                        transform: translateY(-50%);
+                        color: #94a3b8;
+                    "></i>
+                </div>
+            </div>
+            
+            <button type="submit" style="
+                background: linear-gradient(135deg, #4361ee, #7209b7);
+                color: white;
+                border: none;
+                border-radius: 0.5rem;
+                padding: 0.875rem;
+                font-size: 0.875rem;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.2s;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 0.5rem;
+            ">
+                <i class="fas fa-sign-in-alt"></i>
+                Sign In
+            </button>
+        </form>
+        
+        <div style="text-align: center; margin-top: 2rem; padding-top: 2rem; border-top: 1px solid #e2e8f0;">
+            <div class="demo-credentials" style="
+                background: #f8fafc;
+                border: 1px solid #e2e8f0;
+                border-radius: 0.5rem;
+                padding: 1rem;
+                margin-top: 1rem;
+            ">
+                <p style="
+                    font-size: 0.75rem;
+                    color: #64748b;
+                    margin-bottom: 0.5rem;
+                    text-align: left;
+                "><strong>Demo Credentials:</strong></p>
+                <div style="display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem;">
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color: #64748b;">Admin:</span>
+                        <span style="color: #334155;">admin@demo.com / admin123</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color: #64748b;">Team Lead:</span>
+                        <span style="color: #334155;">lead@acme.demo / admin123</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color: #64748b;">User:</span>
+                        <span style="color: #334155;">user@acme.demo / admin123</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .form-group input:focus {
+        outline: none;
+        border-color: #4361ee;
+        box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.1);
+    }
+    
+    button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    }
+</style>
+{% endblock %}

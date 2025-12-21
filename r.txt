@@ -1,0 +1,12 @@
+Flask
+Flask-CORS
+psycopg2-binary
+python-dotenv
+bcrypt
+groq
+python-dateutil
+pytz
+Werkzeug
+Jinja2
+itsdangerous
+click
